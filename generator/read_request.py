@@ -34,7 +34,7 @@ def speed_ok(v, default="0.1"):
         f = float(v)
     except (TypeError, ValueError):
         return default
-    return str(round(max(0.03, min(1.0, f)), 2))
+    return str(round(max(0.016, min(1.0, f)), 4))
 
 
 def download(url, dest_dir):

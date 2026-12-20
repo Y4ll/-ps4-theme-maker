@@ -7,12 +7,13 @@
 //     inputs/subidas/ del repo y escribe inputs/pedido.json con el token de GitHub guardado en la PS4.
 //  3) Ese push dispara el workflow "Build PS4 theme" (Actions), que crea el .pkg y lo publica en temas/ + temas.json.
 //  4) La app espera a que aparezca el tema en temas.json y lo baja a /data/pkg.
-// Nada de esto convierte imagenes dentro de la PS4: la conversion la hace GitHub Actions.
+// Todo se hace dentro de la PS4 (imgtheme.h): sin GitHub ni token.
 #pragma once
 #include <atomic>
 #include <mutex>
 #include <thread>
 #include <time.h>
+#include "imgtheme.h"
 
 #pragma weak getsockname
 #pragma weak bind
@@ -25,10 +26,10 @@
 
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
-static CrOpts g_cr = {0, 1, 0, 0, 0};
+static CrOpts g_cr = {0, 2, 0, 0, 0};
 static const char *CR_MODE[2] = {"Normal", "Animado"};
-static const char *CR_SPEED[3] = {"Rapido", "Medio", "Lento"};
-static const char *CR_SPEED_V[3] = {"0.1", "0.2", "0.3"};
+static const char *CR_SPEED[4] = {"60 fps", "Rapido", "Medio", "Lento"};
+static const char *CR_SPEED_V[4] = {"0.0167", "0.05", "0.1", "0.2"};
 static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
 static const int CR_DARKEN_V[4] = {0, 15, 30, 45};
 static const char *CR_BLUR[4] = {"Ninguno", "Suave", "Medio", "Fuerte"};
@@ -202,7 +203,7 @@ static bool cr_gh_put(const char *repo, const char *tok, const char *repoPath, c
     return false;
 }
 
-// ---------- hilo: sube el archivo, escribe el pedido y espera el tema ----------
+// ---------- hilo: crea el tema dentro de la PS4 (sin GitHub ni token) ----------
 struct CrJob {
     char id[24], name[48], file[120], url[300];
     CrOpts o;
@@ -211,11 +212,8 @@ static CrJob g_crJob;
 
 static void cr_worker() {
     CrJob J = g_crJob;
-    char tok[200], repo[100], err[220] = "";
-    if (!cr_token_read(tok, sizeof(tok))) { cr_msg(4, "Falta el token de GitHub: abre la pagina de la PS4 y pegalo en 'Token de GitHub'."); return; }
-    if (!cr_repo(repo, sizeof(repo))) { cr_msg(4, "No se el repositorio (CATALOG_URL no es de GitHub)."); return; }
-
-    char repoFile[200] = "";
+    char err[220] = "";
+    Bytes data;
     if (J.file[0]) {
         char lp[400];
         snprintf(lp, sizeof(lp), "%s/inputs/%s", plat_data_dir(), J.file);
@@ -225,64 +223,44 @@ static void cr_worker() {
         long sz = ftell(f);
         fseek(f, 0, SEEK_SET);
         if (sz <= 0 || sz > CR_MAX_FILE) { fclose(f); cr_msg(4, "El archivo pesa mas de 25 MB. Usa uno mas pequeno."); return; }
-        unsigned char *raw = (unsigned char *)malloc((size_t)sz);
-        if (!raw || fread(raw, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(raw); cr_msg(4, "No se pudo leer el archivo (sin memoria)."); return; }
+        data.resize((size_t)sz);
+        size_t rd = fread(data.data(), 1, (size_t)sz, f);
         fclose(f);
-        snprintf(repoFile, sizeof(repoFile), "inputs/subidas/%s-%s", J.id, J.file);
-        cr_msg(1, "Subiendo el archivo a GitHub...");
-        bool ok = cr_gh_put(repo, tok, repoFile, raw, (size_t)sz, "Archivo para un tema (desde la PS4)", err, sizeof(err));
-        free(raw);
-        if (!ok) { cr_msg(4, "No se pudo subir el archivo: %s", err[0] ? err : "error de red"); return; }
-    }
-    if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
-
-    char json[900];
-    int n = snprintf(json, sizeof(json),
-                     "{\"id\":\"%s\",\"name\":\"%s\",\"kind\":\"%s\",\"speed\":\"%s\",\"darken\":%d,\"blur\":%d,\"accent\":\"%s\",",
-                     J.id, J.name, J.o.mode ? "animated" : "static", CR_SPEED_V[J.o.speed], CR_DARKEN_V[J.o.darken], CR_BLUR_V[J.o.blur],
-                     CR_ACCENT_V[J.o.accent]);
-    if (repoFile[0]) n += snprintf(json + n, sizeof(json) - (size_t)n, "\"file\":\"%s\"}", repoFile);
-    else n += snprintf(json + n, sizeof(json) - (size_t)n, "\"url\":\"%s\"}", J.url);
-    cr_msg(1, "Enviando el pedido a GitHub...");
-    err[0] = 0;
-    if (!cr_gh_put(repo, tok, "inputs/pedido.json", (const unsigned char *)json, (size_t)n, "Pedido de tema (desde la PS4)", err, sizeof(err))) {
-        cr_msg(4, "No se pudo enviar el pedido: %s", err[0] ? err : "error de red");
-        return;
-    }
-
-    cr_msg(2, "Pedido enviado. GitHub esta creando el tema (unos 3 a 6 min)...");
-    snprintf(g_crTag, sizeof(g_crTag), "[%s]", J.id);
-    uint64_t t0 = plat_ms();
-    int tries = 0;
-    while (!g_crCancel.load() && plat_ms() - t0 < (uint64_t)CR_WAIT_MS) {
-        for (int i = 0; i < 20 && !g_crCancel.load(); i++) plat_sleep_ms(1000);
-        if (g_crCancel.load()) break;
-        char url[460], e2[160] = "";
-        snprintf(url, sizeof(url), "%s?nc=%ld%d", CATALOG_URL, (long)time(NULL), tries++);  // el ?nc= evita la copia en cache de GitHub
+        if (rd != (size_t)sz) { cr_msg(4, "No se pudo leer el archivo."); return; }
+    } else {
+        cr_msg(1, "Bajando la imagen...");
         char *buf = NULL;
         long len = 0;
-        if (fetch(url, &buf, &len, MAX_JSON, NULL, NULL, NULL, e2, sizeof(e2)) == 200 && buf && strstr(buf, g_crTag)) {
-            Item *arr = new Item[MAX_THEMES];
-            int cnt = parse_items(buf, arr, MAX_THEMES);
-            for (int i = 0; i < cnt; i++) {
-                if (strstr(arr[i].summary, g_crTag)) { g_crItem = arr[i]; g_crReady = 1; break; }
-            }
-            delete[] arr;
-            if (g_crReady.load()) { free(buf); cr_msg(3, "Tema listo. Bajandolo..."); return; }
-        }
+        int st = fetch(J.url, &buf, &len, CR_MAX_FILE, NULL, NULL, NULL, err, sizeof(err));
+        if (st != 200 || !buf || len <= 0) { free(buf); cr_msg(4, "No pude bajar la imagen: %s", err[0] ? err : "error de red"); return; }
+        data.assign((unsigned char *)buf, (unsigned char *)buf + len);
         free(buf);
-        char m[120];
-        snprintf(m, sizeof(m), "Esperando a GitHub... %lu s (Cuadro: cancelar)", (unsigned long)((plat_ms() - t0) / 1000));
-        cr_msg(-1, "%s", m);
     }
-    if (g_crCancel.load()) cr_msg(0, "Cancelado. El tema se crea igual en GitHub: aparecera en Mis temas.");
-    else cr_msg(4, "GitHub tarda demasiado. Mira Actions en GitHub y luego Mis temas > Triangulo.");
+    if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
+    ithm::Opts op;
+    op.animated = J.o.mode == 1;
+    op.speed = atof(CR_SPEED_V[J.o.speed]);
+    op.darken = CR_DARKEN_V[J.o.darken];
+    op.blur = CR_BLUR_V[J.o.blur];
+    op.accent = J.o.accent;
+    char base[80];
+    {
+        size_t k = 0;
+        for (const char *q = J.name; *q && k + 1 < sizeof(base); q++) base[k++] = (isalnum((unsigned char)*q) || *q == '-') ? *q : '_';
+        base[k] = 0;
+        if (!k) snprintf(base, sizeof(base), "%s", J.id);
+    }
+    mkdir_p(PKG_DIR);
+    char out[300];
+    snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
+    std::string e2;
+    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2);
+    if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
+    cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);
 }
 
 static void cr_begin() {
-    if (g_crState.load() == 1 || g_crState.load() == 2) return;
-    char tok[200];
-    if (!cr_token_read(tok, sizeof(tok))) { cr_msg(4, "Primero guarda tu token de GitHub (pagina de la PS4, abajo)."); return; }
+    if (g_crState.load() == 1) return;
     CrJob &J = g_crJob;
     memset(&J, 0, sizeof(J));
     {
@@ -292,19 +270,15 @@ static void cr_begin() {
         snprintf(J.name, sizeof(J.name), "%s", g_crName);
     }
     if (!J.file[0] && !J.url[0]) { cr_msg(4, "Elige un fondo: sube una foto desde el iPhone o usa Buscar fondos."); return; }
-    const char *src = J.file[0] ? J.file : J.url;
-    if (!cr_is_image_or_video(src) && J.file[0]) { cr_msg(4, "Ese tipo de archivo no sirve (usa jpg, png, webp, gif o mp4)."); return; }
-    if (g_cr.mode == 1 && !cr_is_animated_src(src)) { cr_msg(4, "El modo Animado necesita un GIF o un video (mp4/mov/webm)."); return; }
-    if (strchr(J.url, '"') || strchr(J.url, '\\')) { cr_msg(4, "La URL tiene caracteres no validos."); return; }
     snprintf(J.id, sizeof(J.id), "t%ld", (long)time(NULL));
     if (!J.name[0]) snprintf(J.name, sizeof(J.name), "Tema %s", J.id + (strlen(J.id) > 5 ? strlen(J.id) - 5 : 0));
     J.o = g_cr;
     g_crCancel = 0;
     g_crReady = 0;
-    cr_msg(1, "Preparando el pedido...");
+    cr_msg(1, "Preparando...");
     try {
         std::thread(cr_worker).detach();
-    } catch (...) { cr_msg(4, "No se pudo iniciar el envio."); }
+    } catch (...) { cr_msg(4, "No se pudo iniciar la creacion."); }
 }
 
 // ---------- servidor web para el iPhone ----------
@@ -342,22 +316,16 @@ static const char CS_PAGE[] =
     ".bar{height:8px;background:#2a2d38;border-radius:4px;margin-top:6px}.bar i{display:block;height:8px;background:#d4af37;border-radius:4px;width:0}\n"
     ".ok{color:#5ad28c}.er{color:#ff6b6b}summary{color:#d4af37;font-weight:700;margin:14px 0}\n"
     "</style></head><body>\n"
-    "<h1>Theme Studio</h1><p>Elige la foto, GIF o video del tema y sube el archivo a la PS4. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
+    "<h1>Theme Studio</h1><p>Elige la foto (JPG/PNG) o el GIF del tema y sube el archivo a la PS4. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
     "<input id=nm type=text maxlength=40 placeholder='Nombre del tema' autocapitalize=words>\n"
-    "<label class=b for=f>1. Elegir foto / GIF / video</label><input id=f type=file accept='image/*,video/*'>\n"
+    "<label class=b for=f>1. Elegir foto o GIF</label><input id=f type=file accept='image/*'>\n"
     "<div id=l></div><button id=go disabled>2. Subir a la PS4</button>\n"
     "<details><summary>O pega la direccion (URL https) de una imagen</summary>\n"
     "<input id=u type=text placeholder='https://...' autocapitalize=off autocorrect=off><button class=s id=gu type=button>Usar esta direccion</button></details>\n"
     "<p id=t></p><p id=st class=ok></p>\n"
-    "<details><summary>Token de GitHub (una sola vez)</summary>\n"
-    "<p>Pega un token de GitHub con permiso Contents: Read and write solo para este repo. Se guarda solo en la PS4.</p>\n"
-    "<input id=tk type=password placeholder='github_pat_...' autocapitalize=off autocorrect=off><button class=s id=stk type=button>Guardar token</button><p id=ti></p></details>\n"
     "<script>\n"
     "var f=document.getElementById('f'),l=document.getElementById('l'),go=document.getElementById('go'),t=document.getElementById('t'),nm=document.getElementById('nm'),st=document.getElementById('st');\n"
     "function q(){return encodeURIComponent(nm.value.trim())}\n"
-    "fetch('/info').then(function(r){return r.text()}).then(function(x){document.getElementById('ti').innerHTML=x=='1'?'<b class=ok>Token guardado en la PS4.</b>':'<span class=er>Todavia no hay token.</span>'}).catch(function(){});\n"
-    "document.getElementById('stk').onclick=function(){var v=document.getElementById('tk').value.trim();var x=new XMLHttpRequest();x.open('PUT','/token');\n"
-    "x.onload=function(){document.getElementById('ti').innerHTML=x.status==200?'<b class=ok>Token guardado.</b>':'<span class=er>Token no valido</span>';if(x.status==200)document.getElementById('tk').value=''};x.send(v)};\n"
     "f.onchange=function(){l.innerHTML='';if(f.files.length){var d=document.createElement('div');d.className='f';\n"
     "d.innerHTML=f.files[0].name+' ('+Math.round(f.files[0].size/1024)+' KB)<div class=bar><i></i></div>';l.appendChild(d)}go.disabled=!f.files.length};\n"
     "go.onclick=function(){go.disabled=true;t.textContent='';var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();\n"

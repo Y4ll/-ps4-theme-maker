@@ -36,3 +36,10 @@ Menu **Crear tema** (tambien "Foto desde iPhone" y "Buscar fondos"):
 
 Token (una sola vez): crea un token de GitHub *fine-grained* solo para este repo con **Contents: Read and write**, y pegalo en la pagina de la PS4 (seccion "Token de GitHub"). Se guarda en `/data/themestudio/github_token.txt`.
 El workflow tambien se puede lanzar a mano (Actions > Build PS4 theme) con los mismos ajustes.
+
+## v1.04: los temas se crean dentro de la PS4 (sin GitHub ni token)
+
+"Crear tema" lee la foto (JPG/PNG) o el GIF en la propia consola, la ajusta (oscurecer, desenfoque, color), genera las imagenes / la escena animada
+y construye el .pkg firmado en `/data/pkg` (codigo: `app/src/imgdec.h`, `imgtheme.h`, `pkgbuild.h`). Se instala con Package Installer y se aplica a mano
+en Ajustes > Temas > Personalizado. Animado: solo GIF (maximo 48 cuadros, 6 MB de escena). Velocidad "60 fps" = 0.0167 s por cuadro (con 48 cuadros el bucle dura 0.8 s).
+No soporta JPG progresivo, WebP, HEIC ni video.

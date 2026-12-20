@@ -444,8 +444,8 @@ static void draw_preview_box(int x, int y, int w, int h) {
 #define MENU_N 8
 static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Foto desde iPhone", "Buscar fondos", "Mis temas", "Temas animados", "Estilo", "Buscar actualizacion", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
-    "Crea un tema normal o animado con tu foto, GIF o video. Eliges modo, velocidad, oscurecer, desenfoque y color. GitHub lo construye y la app lo baja.",
-    "Sube una foto, GIF o video desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
+    "Crea un tema normal o animado con tu foto (JPG/PNG) o GIF. Eliges modo, velocidad, oscurecer, desenfoque y color. Se crea aqui mismo en la PS4, sin GitHub.",
+    "Sube una foto o GIF desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
     "Elige un fondo de pantalla por categoria (Wallhaven) y usalo como tema. Sin vista previa: se ve el codigo y la resolucion.",
     "Lista los temas de tu repo y baja el PKG a /data/pkg. Instalalo con Package Installer; la app borra el PKG al abrirse de nuevo.",
     "Solo los temas animados (GIF/video) hechos con el generador. Baja el PKG a /data/pkg; instalalo con Package Installer y aplicalo a mano en Ajustes > Temas.",
@@ -553,10 +553,9 @@ static void draw_create() {
     if (port) snprintf(s, sizeof(s), "iPhone: abre Safari en http://%s:%d", g_csIp, port);
     else snprintf(s, sizeof(s), "iPhone: abriendo el servidor...");
     text(px, py + ph + 64, s, 2, C_ACC, 58);
-    char tk[200], m[240];
+    char m[240];
     cr_get_msg(m, sizeof(m));
-    if (!cr_token_read(tk, sizeof(tk))) wrap_text(px, py + ph + 104, "Falta el token de GitHub: en la pagina del iPhone abre 'Token de GitHub (una sola vez)' y pegalo.", 58, 2, C_ERR, 3);
-    else if (m[0]) wrap_text(px, py + ph + 104, m, 58, 2, g_crState.load() == 4 ? C_ERR : (g_crState.load() == 3 ? C_OK : C_TEXT), 3);
+    if (m[0]) wrap_text(px, py + ph + 104, m, 58, 2, g_crState.load() == 4 ? C_ERR : (g_crState.load() == 3 ? C_OK : C_TEXT), 3);
     draw_footer("Izq/Der: cambiar   X: elegir/crear   Triangulo: borrar fondo   Cuadro: cancelar espera   Circulo: volver");
 }
 
@@ -741,7 +740,7 @@ static void input_create(uint32_t p) {
     if (d) {
         switch (g_sel) {
             case 0: g_cr.mode = clampi(g_cr.mode + d, 0, 1); break;
-            case 1: g_cr.speed = clampi(g_cr.speed + d, 0, 2); break;
+            case 1: g_cr.speed = clampi(g_cr.speed + d, 0, 3); break;
             case 2: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
             case 3: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
             case 4: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
@@ -759,7 +758,7 @@ static void input_create(uint32_t p) {
         else if (g_sel == 6) cr_begin();
         else if (g_sel < 5) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
             case 0: g_cr.mode = (g_cr.mode + dd) % 2; break;
-            case 1: g_cr.speed = (g_cr.speed + dd) % 3; break;
+            case 1: g_cr.speed = (g_cr.speed + dd) % 4; break;
             case 2: g_cr.darken = (g_cr.darken + dd) % 4; break;
             case 3: g_cr.blur = (g_cr.blur + dd) % 4; break;
             case 4: g_cr.accent = (g_cr.accent + dd) % 4; break;
