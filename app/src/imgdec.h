@@ -534,7 +534,7 @@ static inline bool jpeg_decode(const uint8_t *d, size_t n, Img &o, std::string &
 
 // ---------------------------------------------------------------- GIF
 struct GifInfo {
-    int w = 0, h = 0, frames = 0;
+    int w = 0, h = 0, frames = 0, durCs = 0;  // durCs: duracion total en centesimas de segundo
 };
 static inline int gif_skip_sub(const uint8_t *d, size_t n, size_t &p) {
     while (p < n) {
@@ -551,11 +551,15 @@ static inline bool gif_info(const uint8_t *d, size_t n, GifInfo &gi) {
     size_t p = 13;
     if (d[10] & 0x80) p += 3u << ((d[10] & 7) + 1);
     gi.frames = 0;
+    gi.durCs = 0;
     while (p < n) {
         int b = d[p++];
         if (b == 0x3B) break;
-        if (b == 0x21) { p++; if (!gif_skip_sub(d, n, p)) break; }
-        else if (b == 0x2C) {
+        if (b == 0x21) {
+            if (p + 6 < n && d[p] == 0xF9 && d[p + 1] == 4) { int dl = d[p + 3] | (d[p + 4] << 8); gi.durCs += dl < 2 ? 10 : dl; }
+            p++;
+            if (!gif_skip_sub(d, n, p)) break;
+        } else if (b == 0x2C) {
             if (p + 9 > n) break;
             int lf = d[p + 8];
             p += 9;

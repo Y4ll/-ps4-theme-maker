@@ -26,9 +26,9 @@
 
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
-static CrOpts g_cr = {0, 2, 0, 0, 0};
+static CrOpts g_cr = {0, 4, 0, 0, 0};
 static const char *CR_MODE[2] = {"Normal", "Animado"};
-static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el video"};
+static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
 static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
 static const int CR_DARKEN_V[4] = {0, 15, 30, 45};
@@ -257,7 +257,7 @@ static void cr_worker() {
     ithm::Opts op;
     op.animated = J.o.mode == 1;
     op.speed = atof(CR_SPEED_V[J.o.speed]);
-    if (J.o.speed == 4 && durMs > 0 && fn > 0) op.speed = durMs / 1000.0 / fn;  // el tema dura lo mismo que el video
+    if (J.o.speed == 4) op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // dura lo mismo que el video/GIF
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];
     op.accent = J.o.accent;

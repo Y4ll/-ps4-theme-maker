@@ -14,6 +14,7 @@ using imgdec::Img;
 struct Opts {
     bool animated = false;
     double speed = 0.1;  // segundos por cuadro
+    double realSec = 0;  // >0: el tema debe durar esto (segundos); se ignora speed
     int darken = 0;      // 0-60 %
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
@@ -459,6 +460,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
         int maxF = (SCENE_LIMIT - 8192) / ((FW / 4) * (FH / 4) * 8 + 128);
         if (maxF > 48) maxF = 48;
         int n = gi.frames < maxF ? gi.frames : maxF;
+        double gifSec = gi.durCs / 100.0 * (double)n / gi.frames;
         std::vector<char> pick(gi.frames, 0);
         for (int k = 0; k < n; k++) pick[(long)k * gi.frames / n] = 1;
         std::string e2;
@@ -476,6 +478,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
             return true;
         }, e2);
         if (!ok || frames.size() < 2) { err = e2.empty() ? "No pude leer el GIF." : e2; return false; }
+        if (op.realSec < 0) { const_cast<Opts &>(op).realSec = gifSec; }  // -1 = usar el tiempo del propio GIF
     } else {
         if (!imgdec::decode_any(file.data(), file.size(), art, err)) return false;
     }
@@ -495,7 +498,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
         char nm[48];
         for (size_t i = 0; i < frames.size(); i++) { snprintf(nm, sizeof(nm), "scene/background.raf/%02d.dds", (int)i); files.push_back({nm, dds_encode(frames[i])}); }
         files.push_back({"scene/background.raf/plane.mdx", Bytes(PLANE_MDX, PLANE_MDX + sizeof(PLANE_MDX))});
-        files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml((int)frames.size(), op.speed))});
+        files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml((int)frames.size(), op.realSec > 0 ? op.realSec / frames.size() : op.speed))});
         size_t tot = 0;
         for (size_t i = 0; i < files.size(); i++) if (files[i].first.compare(0, 21, "scene/background.raf/") == 0) tot += files[i].second.size();
         if (tot > (size_t)SCENE_LIMIT) { err = "La escena pesa mas de 6 MB."; return false; }
