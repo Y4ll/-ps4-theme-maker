@@ -49,7 +49,7 @@ static void apply_style(int s) {
 }
 
 // ---------- estado ----------
-enum { S_MENU, S_THEMES, S_ABOUT };
+enum { S_MENU, S_THEMES, S_ABOUT, S_CREATE, S_WALLCAT, S_WALLRES };
 static int g_scr = S_MENU;
 static int g_sel = 0, g_top = 0;
 static char g_status[260] = "";
@@ -79,6 +79,8 @@ static void mkdir_p(const char *dir) {
     }
     mkdir(tmp, 0777);
 }
+
+#include "creator.h"
 
 static void fmt_size(long b, char *out, size_t cap) {
     if (b <= 0) snprintf(out, cap, "?");
@@ -249,6 +251,7 @@ static void check_app_update() {
     }
     char url[420];
     resolve_url(CATALOG_URL, "app_update.json", url, sizeof(url));
+    { size_t L = strlen(url); snprintf(url + L, sizeof(url) - L, "?nc=%ld", (long)time(NULL)); }  // sin cache de GitHub
     if (!g_silent) set_status(C_TEXT, "Buscando actualizacion de Theme Studio...");
     job_start(3, url, NULL, NULL);
 }
@@ -267,12 +270,13 @@ static void apply_filter() {
 static void theme_list_load() {
     if (g_active) return;
     set_status(C_TEXT, "Cargando temas del repo...");
-    job_start(1, CATALOG_URL, NULL, NULL);
+    char url[460];
+    snprintf(url, sizeof(url), "%s?nc=%ld", CATALOG_URL, (long)time(NULL));  // ?nc= evita la copia en cache de GitHub (unos 5 min)
+    job_start(1, url, NULL, NULL);
 }
 
-static void theme_download(int idx) {
-    if (g_active || idx < 0 || idx >= g_themeN) return;
-    const Item &it = g_themes[idx];
+static void theme_download_item(const Item &it) {
+    if (g_active) return;
     if (!it.url[0]) { set_status(C_ERR, "Ese tema no trae URL."); return; }
     char url[420], base[120], fp[300];
     resolve_url(CATALOG_URL, it.url, url, sizeof(url));
@@ -286,6 +290,11 @@ static void theme_download(int idx) {
         g_j.total = it.size;
         set_status(C_TEXT, "Descargando %s...", it.name);
     }
+}
+
+static void theme_download(int idx) {
+    if (idx < 0 || idx >= g_themeN) return;
+    theme_download_item(g_themes[idx]);
 }
 
 // Termino el trabajo de red: aplica el resultado en el hilo principal.
@@ -321,6 +330,16 @@ static void job_poll() {
             set_status(C_ERR, "Fallo la descarga: %s", g_j.err);
         }
         g_pkgDl = false;
+    } else if (kind == 4) {  // buscar fondos (Wallhaven)
+        if (g_j.ok) {
+            g_wpN = wp_parse(g_j.raw);
+            g_sel = 0;
+            g_top = 0;
+            if (g_wpN) { g_scr = S_WALLRES; set_status(C_OK, "%d fondos. X: usar este fondo. L1/R1: otra pagina.", g_wpN); }
+            else set_status(C_DIM, "No encontre fondos en esa pagina. Prueba otra categoria.");
+        } else {
+            set_status(C_ERR, "No pude buscar fondos: %s", g_j.err);
+        }
     } else if (kind == 3) {
         if (!g_j.ok) {
             if (!silent) set_status(C_ERR, "No pude mirar GitHub: %s (falta app_update.json en tu repo?)", g_j.err);
@@ -422,13 +441,14 @@ static void draw_preview_box(int x, int y, int w, int h) {
     }
 }
 
-#define MENU_N 7
-static const char *MENU_LABEL[MENU_N] = {"Mis temas", "Temas animados", "Foto desde iPhone", "Buscar fondos", "Estilo", "Buscar actualizacion", "Acerca de"};
+#define MENU_N 8
+static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Foto desde iPhone", "Buscar fondos", "Mis temas", "Temas animados", "Estilo", "Buscar actualizacion", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
+    "Crea un tema normal o animado con tu foto, GIF o video. Eliges modo, velocidad, oscurecer, desenfoque y color. GitHub lo construye y la app lo baja.",
+    "Sube una foto, GIF o video desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
+    "Elige un fondo de pantalla por categoria (Wallhaven) y usalo como tema. Sin vista previa: se ve el codigo y la resolucion.",
     "Lista los temas de tu repo y baja el PKG a /data/pkg. Instalalo con Package Installer; la app borra el PKG al abrirse de nuevo.",
     "Solo los temas animados (GIF/video) hechos con el generador. Baja el PKG a /data/pkg; instalalo con Package Installer y aplicalo a mano en Ajustes > Temas.",
-    "Proximamente: subir una foto de tu iPhone por un servidor web local, como hace McStore, y convertirla en tema.",
-    "Proximamente: buscar fondos de pantalla dentro de la app y usarlos como tema.",
     "Cambia los colores de la app. X para alternar entre los estilos.",
     "Mira GitHub por una version nueva de Theme Studio. Tambien con L3. Una segunda pulsacion baja el PKG a /data/pkg.",
     "Version, repo y como se instala un tema.",
@@ -436,7 +456,7 @@ static const char *MENU_DESC[MENU_N] = {
 
 static void draw_menu() {
     draw_header("Temas personalizados para PS4");
-    int x = 80, y = 210, w = 720, rh = 90;
+    int x = 80, y = 200, w = 720, rh = 84;
     for (int i = 0; i < MENU_N; i++) {
         bool sel = i == g_sel;
         int ry = y + i * rh;
@@ -447,7 +467,7 @@ static void draw_menu() {
             fill(x, ry, w, rh - 10, C_PANEL);
         }
         char lb[96];
-        if (i == 4) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
+        if (i == 5) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
         else snprintf(lb, sizeof(lb), "%s", MENU_LABEL[i]);
         text(x + 36, ry + 18, lb, 3, sel ? C_TEXT : C_DIM, 26);
     }
@@ -485,6 +505,101 @@ static void draw_themes() {
         wrap_text(px, py + ph + 80, it.summary[0] ? it.summary : "Tema de PS4 hecho con tu generador.", 58, 2, C_TEXT, 3);
     }
     draw_footer("X: bajar PKG   Cuadro: borrar PKG   Triangulo: recargar   Circulo: volver");
+}
+
+// ---------- crear tema ----------
+#define CR_ROWS 7
+
+static void short_src(char *out, size_t cap) {
+    std::lock_guard<std::mutex> lk(g_crMx);
+    if (g_crFile[0]) snprintf(out, cap, "%s", g_crFile);
+    else if (g_crUrl[0]) {
+        const char *sl = strrchr(g_crUrl, '/');
+        snprintf(out, cap, "web: %s", sl ? sl + 1 : g_crUrl);
+    } else snprintf(out, cap, "sin elegir");
+}
+
+static void draw_create() {
+    draw_header("Crear tema normal o animado");
+    int x = 80, y = 200, w = 720, rh = 76;
+    char src[140];
+    short_src(src, sizeof(src));
+    for (int i = 0; i < CR_ROWS; i++) {
+        bool sel = i == g_sel, off = i == 1 && g_cr.mode == 0;
+        int ry = y + i * rh;
+        fill(x, ry, w, rh - 8, sel ? C_PANEL2 : C_PANEL);
+        if (sel) fill(x, ry, 10, rh - 8, C_ACC);
+        char lb[160];
+        switch (i) {
+            case 0: snprintf(lb, sizeof(lb), "Modo:  < %s >", CR_MODE[g_cr.mode]); break;
+            case 1: if (off) snprintf(lb, sizeof(lb), "Velocidad:  (solo animado)"); else snprintf(lb, sizeof(lb), "Velocidad:  < %s >", CR_SPEED[g_cr.speed]); break;
+            case 2: snprintf(lb, sizeof(lb), "Oscurecer:  < %s >", CR_DARKEN[g_cr.darken]); break;
+            case 3: snprintf(lb, sizeof(lb), "Desenfoque:  < %s >", CR_BLUR[g_cr.blur]); break;
+            case 4: snprintf(lb, sizeof(lb), "Color:  < %s >", CR_ACCENT[g_cr.accent]); break;
+            case 5: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
+            default: snprintf(lb, sizeof(lb), "CREAR TEMA"); break;
+        }
+        uint32_t col = off ? C_DIM : (i == 6 ? C_ACC : (sel ? C_TEXT : C_DIM));
+        text(x + 36, ry + 20, lb, 3, col, 36);
+    }
+    int px = 880, py = 200, pw = 960, ph = 540;
+    draw_preview_box(px, py, pw, ph);
+    text(px + 24, py + ph - 48, "Vista previa (ilustrativa)", 2, C_DIM);
+    char nm[60], s[200];
+    { std::lock_guard<std::mutex> lk(g_crMx); snprintf(nm, sizeof(nm), "%s", g_crName[0] ? g_crName : "(automatico)"); }
+    snprintf(s, sizeof(s), "Nombre: %s", nm);
+    text(px, py + ph + 24, s, 2, C_TEXT, 58);
+    int port = g_csPort.load();
+    if (port) snprintf(s, sizeof(s), "iPhone: abre Safari en http://%s:%d", g_csIp, port);
+    else snprintf(s, sizeof(s), "iPhone: abriendo el servidor...");
+    text(px, py + ph + 64, s, 2, C_ACC, 58);
+    char tk[200], m[240];
+    cr_get_msg(m, sizeof(m));
+    if (!cr_token_read(tk, sizeof(tk))) wrap_text(px, py + ph + 104, "Falta el token de GitHub: en la pagina del iPhone abre 'Token de GitHub (una sola vez)' y pegalo.", 58, 2, C_ERR, 3);
+    else if (m[0]) wrap_text(px, py + ph + 104, m, 58, 2, g_crState.load() == 4 ? C_ERR : (g_crState.load() == 3 ? C_OK : C_TEXT), 3);
+    draw_footer("Izq/Der: cambiar   X: elegir/crear   Triangulo: borrar fondo   Cuadro: cancelar espera   Circulo: volver");
+}
+
+static void draw_wallcat() {
+    draw_header("Buscar fondos (Wallhaven)");
+    int x = 80, y = 200, w = 720, rh = 60;
+    for (int i = 0; i < WP_NCATS; i++) {
+        bool sel = i == g_sel;
+        int ry = y + i * rh;
+        fill(x, ry, w, rh - 8, sel ? C_PANEL2 : C_PANEL);
+        if (sel) fill(x, ry, 10, rh - 8, C_ACC);
+        text(x + 36, ry + 14, WP_CATS[i].label, 3, sel ? C_TEXT : C_DIM, 36);
+    }
+    int px = 880, py = 200, pw = 960, ph = 540;
+    draw_preview_box(px, py, pw, ph);
+    text(px + 24, py + ph - 48, "Sin vista previa: se ve el codigo y la resolucion", 2, C_DIM, 60);
+    wrap_text(px, py + ph + 36, "Fondos 16:9 de al menos 1920x1080, solo contenido seguro. Elige una categoria con X, luego un fondo de la lista.", 58, 2, C_TEXT, 4);
+    draw_footer("Arriba/Abajo: mover   X: buscar   Circulo: volver");
+}
+
+static void draw_wallres() {
+    char hd[80];
+    snprintf(hd, sizeof(hd), "Fondos: %s  (pagina %d)", WP_CATS[g_wpCat].label, g_wpPage);
+    draw_header(hd);
+    int x = 80, y = 200, w = 720, rh = 72, rows = 9;
+    for (int i = 0; i < rows && g_top + i < g_wpN; i++) {
+        int idx = g_top + i, ry = y + i * rh;
+        bool sel = idx == g_sel;
+        fill(x, ry, w, rh - 8, sel ? C_PANEL2 : C_PANEL);
+        if (sel) fill(x, ry, 10, rh - 8, C_ACC);
+        char lb[80];
+        snprintf(lb, sizeof(lb), "%s   %s", g_wp[idx].id, g_wp[idx].res);
+        text(x + 30, ry + 16, lb, 2, sel ? C_TEXT : C_DIM, 40);
+    }
+    int px = 880, py = 200, pw = 960, ph = 540;
+    draw_preview_box(px, py, pw, ph);
+    if (g_sel < g_wpN) {
+        char s[200];
+        snprintf(s, sizeof(s), "wallhaven %s  %s", g_wp[g_sel].id, g_wp[g_sel].res);
+        text(px + 24, py + ph - 48, s, 2, C_TEXT, 70);
+        wrap_text(px, py + ph + 36, g_wp[g_sel].url, 58, 2, C_DIM, 3);
+    }
+    draw_footer("X: usar este fondo   L1/R1: pagina   Circulo: categorias");
 }
 
 static void draw_about() {
@@ -528,8 +643,8 @@ static void draw_busy() {
         snprintf(s, sizeof(s), "%s / %s   %s   (Circulo: cancelar)", a1, b1, secs);
         text(bx, by + 50, s, 2, C_DIM);
     } else {
-        text(x + 40, y + 30, g_j.kind == 3 ? "Buscando actualizacion de Theme Studio..." : "Cargando temas...", 2, C_ACC);
-        snprintf(s, sizeof(s), "Conectando con GitHub   %s", secs);
+        text(x + 40, y + 30, g_j.kind == 3 ? "Buscando actualizacion de Theme Studio..." : g_j.kind == 4 ? "Buscando fondos..." : "Cargando temas...", 2, C_ACC);
+        snprintf(s, sizeof(s), g_j.kind == 4 ? "Conectando con Wallhaven   %s" : "Conectando con GitHub   %s", secs);
         text(x + 40, y + 80, s, 2, C_TEXT);
         text(x + 40, y + 130, "Circulo: cancelar", 2, C_DIM);
         if ((plat_ms() - g_jobStart) / 1000 >= 6) text(x + 40, y + 175, "Tarda mucho: revisa tu conexion a internet.", 2, C_ERR);
@@ -543,6 +658,9 @@ static void render() {
     else fill_vgrad(0, 0, SCREEN_W, SCREEN_H, C_BG, C_BG2);
     if (g_scr == S_THEMES) draw_themes();
     else if (g_scr == S_ABOUT) draw_about();
+    else if (g_scr == S_CREATE) draw_create();
+    else if (g_scr == S_WALLCAT) draw_wallcat();
+    else if (g_scr == S_WALLRES) draw_wallres();
     else draw_menu();
     draw_busy();
     plat_present();
@@ -579,23 +697,99 @@ static void input_menu(uint32_t p) {
     switch (g_sel) {
         case 0:
         case 1:
-            g_filter = g_sel;  // 0 = todos, 1 = solo animados
+            g_scr = S_CREATE;
+            g_sel = g_sel == 1 ? 5 : 0;  // "Foto desde iPhone" cae en la fila del fondo
+            cs_start();
+            break;
+        case 2:
+            g_scr = S_WALLCAT;
+            g_sel = g_wpCat;
+            break;
+        case 3:
+        case 4:
+            g_filter = g_sel == 4 ? 1 : 0;  // 0 = todos, 1 = solo animados
             g_scr = S_THEMES;
             g_sel = 0;
             g_top = 0;
             if (!g_themesLoaded) theme_list_load();
             else apply_filter();
             break;
-        case 2: set_status(C_DIM, "Proximamente: subir foto desde el iPhone (servidor web local)."); break;
-        case 3: set_status(C_DIM, "Proximamente: buscar fondos dentro de la app."); break;
-        case 4:
+        case 5:
             g_style = (g_style + 1) % NSTYLES;
             apply_style(g_style);
             config_save();
             set_status(C_OK, "Estilo: %s", STYLE_NAME[g_style]);
             break;
-        case 5: check_app_update(); break;
-        case 6: g_scr = S_ABOUT; break;
+        case 6: check_app_update(); break;
+        case 7: g_scr = S_ABOUT; break;
+    }
+}
+
+static void wall_search(int cat, int page) {
+    char url[400];
+    g_wpCat = cat;
+    g_wpPage = page;
+    wp_search_url(url, sizeof(url), cat, page);
+    set_status(C_TEXT, "Buscando fondos de %s...", WP_CATS[cat].label);
+    job_start(4, url, NULL, NULL);
+}
+
+static void input_create(uint32_t p) {
+    if (p & BTN_DOWN) g_sel = clampi(g_sel + 1, 0, CR_ROWS - 1);
+    if (p & BTN_UP) g_sel = clampi(g_sel - 1, 0, CR_ROWS - 1);
+    int d = (p & BTN_RIGHT) ? 1 : (p & BTN_LEFT) ? -1 : 0;
+    if (d) {
+        switch (g_sel) {
+            case 0: g_cr.mode = clampi(g_cr.mode + d, 0, 1); break;
+            case 1: g_cr.speed = clampi(g_cr.speed + d, 0, 2); break;
+            case 2: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
+            case 3: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
+            case 4: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
+        }
+    }
+    if (p & BTN_CIRCLE) { cs_stop(); g_scr = S_MENU; g_sel = 0; return; }
+    if (p & BTN_SQUARE) { g_crCancel = 1; }
+    if (p & BTN_TRIANGLE) {
+        std::lock_guard<std::mutex> lk(g_crMx);
+        g_crFile[0] = 0; g_crUrl[0] = 0; g_crName[0] = 0;
+    }
+    if (p & BTN_L3) { check_app_update(); return; }
+    if (p & BTN_CROSS) {
+        if (g_sel == 5) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
+        else if (g_sel == 6) cr_begin();
+        else if (g_sel < 5) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
+            case 0: g_cr.mode = (g_cr.mode + dd) % 2; break;
+            case 1: g_cr.speed = (g_cr.speed + dd) % 3; break;
+            case 2: g_cr.darken = (g_cr.darken + dd) % 4; break;
+            case 3: g_cr.blur = (g_cr.blur + dd) % 4; break;
+            case 4: g_cr.accent = (g_cr.accent + dd) % 4; break;
+        } }
+    }
+}
+
+static void input_wallcat(uint32_t p) {
+    if (p & BTN_DOWN) g_sel = clampi(g_sel + 1, 0, WP_NCATS - 1);
+    if (p & BTN_UP) g_sel = clampi(g_sel - 1, 0, WP_NCATS - 1);
+    if (p & BTN_CIRCLE) { g_scr = S_MENU; g_sel = 2; return; }
+    if (p & BTN_CROSS) wall_search(g_sel, 1);
+}
+
+static void input_wallres(uint32_t p) {
+    int last = g_wpN ? g_wpN - 1 : 0;
+    if (p & BTN_DOWN) g_sel = clampi(g_sel + 1, 0, last);
+    if (p & BTN_UP) g_sel = clampi(g_sel - 1, 0, last);
+    if (g_sel < g_top) g_top = g_sel;
+    if (g_sel >= g_top + 9) g_top = g_sel - 8;
+    if (p & BTN_CIRCLE) { g_scr = S_WALLCAT; g_sel = g_wpCat; return; }
+    if (p & BTN_R1) wall_search(g_wpCat, g_wpPage + 1);
+    if ((p & BTN_L1) && g_wpPage > 1) wall_search(g_wpCat, g_wpPage - 1);
+    if ((p & BTN_CROSS) && g_sel < g_wpN) {
+        int pick = g_sel;
+        wp_choose(pick);
+        g_scr = S_CREATE;
+        g_sel = 6;  // listo para CREAR TEMA
+        cs_start();
+        set_status(C_OK, "Fondo elegido: wallhaven %s. Ajusta las opciones y pulsa CREAR TEMA.", g_wp[pick].id);
     }
 }
 
@@ -636,9 +830,17 @@ int main(void) {
     for (;;) {
         uint32_t p = poll_input();
         job_poll();
+        if (g_crReady.load() && !g_active) {  // el tema pedido ya esta en GitHub: bajarlo
+            g_crReady = 0;
+            g_themesLoaded = false;
+            theme_download_item(g_crItem);
+        }
         if (g_active && !g_silent) {
             if (p & BTN_CIRCLE) job_cancel();
         } else if (g_scr == S_THEMES) input_themes(p);
+        else if (g_scr == S_CREATE) input_create(p);
+        else if (g_scr == S_WALLCAT) input_wallcat(p);
+        else if (g_scr == S_WALLRES) input_wallres(p);
         else if (g_scr == S_ABOUT) { if (p & BTN_CIRCLE) g_scr = S_MENU; }
         else input_menu(p);
         render();

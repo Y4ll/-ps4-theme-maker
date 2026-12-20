@@ -19,10 +19,20 @@ El generador corre en GitHub Actions; no necesitas PC.
 Carpeta `app/` (OpenOrbis, compilada con GitHub Actions, base: McStore). La v1 muestra un menu minimalista,
 lista los temas de `temas.json` (los que crea el generador) y baja el PKG a `/data/pkg`.
 El menu "Temas animados" muestra solo los temas animados (los creados con `kind = animated` en Actions).
-Aun NO convierte fotos dentro de la PS4: las opciones "Foto desde iPhone" y "Buscar fondos" son marcadores.
+La PS4 no convierte imagenes: la app manda el pedido a GitHub y Actions crea el .pkg (ver "Crear temas desde la app").
 
 ### Actualizacion automatica (igual que McStore)
 - `VERSION` (raiz) se pasa al Makefile como `APP_VERSION`. Sube el numero para publicar una version nueva.
 - Al cambiar `app/**` o `VERSION`, el workflow "Build app PKG" compila y publica `ThemeStudio.pkg` y `app_update.json` en el repo.
 - En la PS4: **L3** busca version nueva; **L3** otra vez baja `ThemeStudio-<version>.pkg` a `/data/pkg`. Se instala a mano desde Package Installer (no se instala sola).
 - Al abrir, la app borra los `ThemeStudio-*.pkg` viejos ya instalados.
+
+### Crear temas desde la app (v1.03)
+Menu **Crear tema** (tambien "Foto desde iPhone" y "Buscar fondos"):
+1. **Fondo**: en Safari abre `http://IP-de-la-PS4:8080` y sube una foto, GIF o video (hasta 25 MB), o pega la URL https de una imagen. O usa **Buscar fondos** (Wallhaven, por categoria; sin vista previa).
+2. **Opciones** (Izq/Der): Modo Normal/Animado, Velocidad, Oscurecer, Desenfoque y Color de seleccion (Azul, Dorado, Blanco, Rojo). El modo Animado necesita un GIF o video.
+3. **CREAR TEMA**: la app sube el archivo a `inputs/subidas/` y escribe `inputs/pedido.json` en el repo. Ese push lanza el workflow, que crea el .pkg (3 a 6 min). La app espera a que aparezca en `temas.json` y lo baja a `/data/pkg`.
+4. Instala el PKG con Package Installer y aplicalo en Ajustes > Temas (es fpkg: hay que reaplicarlo tras reiniciar).
+
+Token (una sola vez): crea un token de GitHub *fine-grained* solo para este repo con **Contents: Read and write**, y pegalo en la pagina de la PS4 (seccion "Token de GitHub"). Se guarda en `/data/themestudio/github_token.txt`.
+El workflow tambien se puede lanzar a mano (Actions > Build PS4 theme) con los mismos ajustes.

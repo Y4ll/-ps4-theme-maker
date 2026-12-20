@@ -1,0 +1,651 @@
+// Crear temas desde la propia app (base: upload.h de McStore).
+//
+// Flujo:
+//  1) La PS4 abre una pagina web (puerto 8080). Desde el iPhone se sube una foto/GIF/video (o se pega la URL de una imagen).
+//     Tambien se puede elegir un fondo en "Buscar fondos" (Wallhaven): solo se guarda su URL, la PS4 no decodifica imagenes.
+//  2) Con las opciones de la pantalla (modo, velocidad, oscurecer, desenfoque, color) la app sube el archivo a
+//     inputs/subidas/ del repo y escribe inputs/pedido.json con el token de GitHub guardado en la PS4.
+//  3) Ese push dispara el workflow "Build PS4 theme" (Actions), que crea el .pkg y lo publica en temas/ + temas.json.
+//  4) La app espera a que aparezca el tema en temas.json y lo baja a /data/pkg.
+// Nada de esto convierte imagenes dentro de la PS4: la conversion la hace GitHub Actions.
+#pragma once
+#include <atomic>
+#include <mutex>
+#include <thread>
+#include <time.h>
+
+#pragma weak getsockname
+#pragma weak bind
+#pragma weak listen
+#pragma weak accept
+
+#define CR_PORT_FIRST 8080
+#define CR_MAX_FILE (25L * 1024L * 1024L)   // GitHub (API de contenidos) + RAM de la PS4
+#define CR_WAIT_MS (20L * 60L * 1000L)      // cuanto espera a que GitHub termine el tema
+
+// ---------- opciones (se cambian con el mando) ----------
+struct CrOpts { int mode, speed, darken, blur, accent; };
+static CrOpts g_cr = {0, 1, 0, 0, 0};
+static const char *CR_MODE[2] = {"Normal", "Animado"};
+static const char *CR_SPEED[3] = {"Rapido", "Medio", "Lento"};
+static const char *CR_SPEED_V[3] = {"0.1", "0.2", "0.3"};
+static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
+static const int CR_DARKEN_V[4] = {0, 15, 30, 45};
+static const char *CR_BLUR[4] = {"Ninguno", "Suave", "Medio", "Fuerte"};
+static const int CR_BLUR_V[4] = {0, 3, 6, 10};
+static const char *CR_ACCENT[4] = {"Azul", "Dorado", "Blanco", "Rojo"};
+static const char *CR_ACCENT_V[4] = {"blue", "gold", "white", "red"};
+
+// ---------- estado compartido (hilos del servidor y del envio) ----------
+static std::mutex g_crMx;
+static char g_crFile[120] = "";   // archivo recibido del iPhone (en <datos>/inputs)
+static char g_crUrl[300] = "";    // URL de imagen (Buscar fondos o pegada en la pagina)
+static char g_crName[48] = "";    // nombre del tema
+static char g_crMsg[220] = "";    // ultimo mensaje de progreso
+static std::atomic<int> g_crState(0);   // 0 nada, 1 enviando, 2 esperando a GitHub, 3 listo, 4 error
+static std::atomic<int> g_crCancel(0);
+static std::atomic<int> g_crReady(0);   // 1 = el tema ya esta en temas.json: el hilo principal lo baja
+static Item g_crItem;
+static char g_crTag[32] = "";
+
+static std::atomic<int> g_csRun(0), g_csAlive(0), g_csPort(0), g_csCount(0);
+static std::atomic<long> g_csCur(0), g_csTot(0);
+static char g_csIp[24] = "";
+
+static void cr_msg(int state, const char *fmt, const char *a = "") {
+    std::lock_guard<std::mutex> lk(g_crMx);
+    snprintf(g_crMsg, sizeof(g_crMsg), fmt, a);
+    if (state >= 0) g_crState = state;
+}
+
+static void cr_get_msg(char *out, size_t cap) {
+    std::lock_guard<std::mutex> lk(g_crMx);
+    snprintf(out, cap, "%s", g_crMsg);
+}
+
+// Solo letras, numeros, espacio, "-" y "_" (nombre del tema). Si queda vacio devuelve false.
+static bool cr_clean_name(const char *in, char *out, size_t cap) {
+    size_t o = 0;
+    for (; *in && o + 1 < cap; in++) {
+        char c = *in;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-' || c == '_') out[o++] = c;
+    }
+    while (o && out[o - 1] == ' ') o--;
+    out[o] = 0;
+    return o > 0;
+}
+
+// Nombre de archivo seguro para guardar y para el repo: [A-Za-z0-9._-]
+static void cr_clean_file(const char *in, char *out, size_t cap) {
+    size_t o = 0;
+    for (; *in && o + 1 < cap; in++) {
+        char c = *in;
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_') out[o++] = c;
+        else if (c == ' ') out[o++] = '_';
+    }
+    out[o] = 0;
+    size_t lead = 0;
+    while (out[lead] == '.') lead++;          // sin puntos al inicio (nada de "..")
+    if (lead) memmove(out, out + lead, o - lead + 1);
+    if (!out[0]) snprintf(out, cap, "foto");
+}
+
+static const char *cr_ext(const char *name) {
+    const char *q = strchr(name, '?');
+    size_t n = q ? (size_t)(q - name) : strlen(name);
+    while (n && name[n - 1] != '.' && name[n - 1] != '/') n--;
+    return (n && name[n - 1] == '.') ? name + n - 1 : "";
+}
+
+static bool cr_ext_is(const char *name, const char *const *list, int n) {
+    const char *e = cr_ext(name);
+    char low[12];
+    size_t k = 0;
+    for (; e[k] && e[k] != '?' && k < sizeof(low) - 1; k++) low[k] = (char)((e[k] >= 'A' && e[k] <= 'Z') ? e[k] + 32 : e[k]);
+    low[k] = 0;
+    for (int i = 0; i < n; i++) if (!strcmp(low, list[i])) return true;
+    return false;
+}
+static bool cr_is_image_or_video(const char *name) {
+    static const char *ok[] = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".mov", ".webm", ".m4v"};
+    return cr_ext_is(name, ok, 9);
+}
+static bool cr_is_animated_src(const char *name) {
+    static const char *ok[] = {".gif", ".mp4", ".mov", ".webm", ".m4v"};
+    return cr_ext_is(name, ok, 5);
+}
+
+// ---------- token y repositorio (mismo sistema que el "modo creador" de McStore) ----------
+static void cr_token_path(char *out, size_t cap) { snprintf(out, cap, "%s/github_token.txt", plat_data_dir()); }
+
+static bool cr_token_read(char *tok, size_t cap) {
+    char p[300];
+    cr_token_path(p, sizeof(p));
+    FILE *f = fopen(p, "r");
+    if (!f) return false;
+    char line[200] = "";
+    if (!fgets(line, sizeof(line), f)) line[0] = 0;
+    fclose(f);
+    size_t o = 0;
+    for (char *c = line; *c && o + 1 < cap; c++)
+        if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-') tok[o++] = *c;
+    tok[o] = 0;
+    return o >= 20;
+}
+
+// OWNER/REPO sale de CATALOG_URL (https://raw.githubusercontent.com/OWNER/REPO/main/temas.json)
+static bool cr_repo(char *out, size_t cap) {
+    const char *p = strstr(CATALOG_URL, "githubusercontent.com/");
+    if (!p) return false;
+    p += 22;
+    const char *s1 = strchr(p, '/');
+    if (!s1) return false;
+    const char *s2 = strchr(s1 + 1, '/');
+    if (!s2) return false;
+    snprintf(out, cap, "%.*s", (int)(s2 - p), p);
+    return true;
+}
+
+static void cr_b64(char *dst, size_t *w, const unsigned char *in, size_t n) {
+    static const char T[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t o = *w;
+    for (size_t i = 0; i < n; i += 3) {
+        unsigned v = in[i] << 16 | (i + 1 < n ? in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
+        dst[o++] = T[(v >> 18) & 63];
+        dst[o++] = T[(v >> 12) & 63];
+        dst[o++] = i + 1 < n ? T[(v >> 6) & 63] : '=';
+        dst[o++] = i + 2 < n ? T[v & 63] : '=';
+    }
+    *w = o;
+}
+
+// Sube (o reemplaza) un archivo del repo con la API de contenidos de GitHub. repoPath p. ej. "inputs/pedido.json".
+static bool cr_gh_put(const char *repo, const char *tok, const char *repoPath, const unsigned char *data, size_t n,
+                      const char *msg, char *err, size_t ecap) {
+    char enc[400], url[600];
+    urlenc(repoPath, enc, sizeof(enc), true);
+    snprintf(url, sizeof(url), "https://api.github.com/repos/%s/contents/%s", repo, enc);
+    // si ya existe, GitHub pide su "sha" para reemplazarlo
+    char sha[64] = "";
+    char *cur = NULL;
+    long cl = 0;
+    char e2[100];
+    char urlRef[700];
+    snprintf(urlRef, sizeof(urlRef), "%s?ref=main", url);
+    if (fetch(urlRef, &cur, &cl, 200000, NULL, NULL, NULL, e2, sizeof(e2)) == 200 && cur) {
+        const char *s = strstr(cur, "\"sha\"");
+        if (s) {
+            s = strchr(s + 5, '"');
+            if (s) { s++; const char *e = strchr(s, '"'); if (e && e - s < 63) { memcpy(sha, s, (size_t)(e - s)); sha[e - s] = 0; } }
+        }
+    }
+    free(cur);
+    size_t cap = n / 3 * 4 + 700;
+    char *body = (char *)malloc(cap);
+    if (!body) { snprintf(err, ecap, "sin memoria"); return false; }
+    size_t w = (size_t)snprintf(body, 300, "{\"message\":\"%s\",\"branch\":\"main\",", msg);
+    if (sha[0]) w += (size_t)snprintf(body + w, 100, "\"sha\":\"%s\",", sha);
+    w += (size_t)snprintf(body + w, 20, "\"content\":\"");
+    cr_b64(body, &w, data, n);
+    w += (size_t)snprintf(body + w, 8, "\"}");
+    char resp[400];
+    int st = plat_https_put(url, tok, body, (long)w, resp, sizeof(resp), err, ecap);
+    free(body);
+    if (st == 200 || st == 201) return true;
+    if (st > 0) {
+        const char *m = strstr(resp, "\"message\"");
+        char t[120] = "";
+        if (m && (m = strchr(m + 9, '"')) && (m = strchr(m + 1, '"'))) { m++; const char *e = strchr(m, '"'); snprintf(t, sizeof(t), "%.*s", e ? (int)(e - m) : 100, m); }
+        if (st == 401 || st == 403) snprintf(err, ecap, "GitHub rechazo el token (%d): %s", st, t);
+        else snprintf(err, ecap, "GitHub respondio %d: %s", st, t);
+    }
+    return false;
+}
+
+// ---------- hilo: sube el archivo, escribe el pedido y espera el tema ----------
+struct CrJob {
+    char id[24], name[48], file[120], url[300];
+    CrOpts o;
+};
+static CrJob g_crJob;
+
+static void cr_worker() {
+    CrJob J = g_crJob;
+    char tok[200], repo[100], err[220] = "";
+    if (!cr_token_read(tok, sizeof(tok))) { cr_msg(4, "Falta el token de GitHub: abre la pagina de la PS4 y pegalo en 'Token de GitHub'."); return; }
+    if (!cr_repo(repo, sizeof(repo))) { cr_msg(4, "No se el repositorio (CATALOG_URL no es de GitHub)."); return; }
+
+    char repoFile[200] = "";
+    if (J.file[0]) {
+        char lp[400];
+        snprintf(lp, sizeof(lp), "%s/inputs/%s", plat_data_dir(), J.file);
+        FILE *f = fopen(lp, "rb");
+        if (!f) { cr_msg(4, "No encuentro el archivo recibido. Subelo otra vez desde el iPhone."); return; }
+        fseek(f, 0, SEEK_END);
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz <= 0 || sz > CR_MAX_FILE) { fclose(f); cr_msg(4, "El archivo pesa mas de 25 MB. Usa uno mas pequeno."); return; }
+        unsigned char *raw = (unsigned char *)malloc((size_t)sz);
+        if (!raw || fread(raw, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(raw); cr_msg(4, "No se pudo leer el archivo (sin memoria)."); return; }
+        fclose(f);
+        snprintf(repoFile, sizeof(repoFile), "inputs/subidas/%s-%s", J.id, J.file);
+        cr_msg(1, "Subiendo el archivo a GitHub...");
+        bool ok = cr_gh_put(repo, tok, repoFile, raw, (size_t)sz, "Archivo para un tema (desde la PS4)", err, sizeof(err));
+        free(raw);
+        if (!ok) { cr_msg(4, "No se pudo subir el archivo: %s", err[0] ? err : "error de red"); return; }
+    }
+    if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
+
+    char json[900];
+    int n = snprintf(json, sizeof(json),
+                     "{\"id\":\"%s\",\"name\":\"%s\",\"kind\":\"%s\",\"speed\":\"%s\",\"darken\":%d,\"blur\":%d,\"accent\":\"%s\",",
+                     J.id, J.name, J.o.mode ? "animated" : "static", CR_SPEED_V[J.o.speed], CR_DARKEN_V[J.o.darken], CR_BLUR_V[J.o.blur],
+                     CR_ACCENT_V[J.o.accent]);
+    if (repoFile[0]) n += snprintf(json + n, sizeof(json) - (size_t)n, "\"file\":\"%s\"}", repoFile);
+    else n += snprintf(json + n, sizeof(json) - (size_t)n, "\"url\":\"%s\"}", J.url);
+    cr_msg(1, "Enviando el pedido a GitHub...");
+    err[0] = 0;
+    if (!cr_gh_put(repo, tok, "inputs/pedido.json", (const unsigned char *)json, (size_t)n, "Pedido de tema (desde la PS4)", err, sizeof(err))) {
+        cr_msg(4, "No se pudo enviar el pedido: %s", err[0] ? err : "error de red");
+        return;
+    }
+
+    cr_msg(2, "Pedido enviado. GitHub esta creando el tema (unos 3 a 6 min)...");
+    snprintf(g_crTag, sizeof(g_crTag), "[%s]", J.id);
+    uint64_t t0 = plat_ms();
+    int tries = 0;
+    while (!g_crCancel.load() && plat_ms() - t0 < (uint64_t)CR_WAIT_MS) {
+        for (int i = 0; i < 20 && !g_crCancel.load(); i++) plat_sleep_ms(1000);
+        if (g_crCancel.load()) break;
+        char url[460], e2[160] = "";
+        snprintf(url, sizeof(url), "%s?nc=%ld%d", CATALOG_URL, (long)time(NULL), tries++);  // el ?nc= evita la copia en cache de GitHub
+        char *buf = NULL;
+        long len = 0;
+        if (fetch(url, &buf, &len, MAX_JSON, NULL, NULL, NULL, e2, sizeof(e2)) == 200 && buf && strstr(buf, g_crTag)) {
+            Item *arr = new Item[MAX_THEMES];
+            int cnt = parse_items(buf, arr, MAX_THEMES);
+            for (int i = 0; i < cnt; i++) {
+                if (strstr(arr[i].summary, g_crTag)) { g_crItem = arr[i]; g_crReady = 1; break; }
+            }
+            delete[] arr;
+            if (g_crReady.load()) { free(buf); cr_msg(3, "Tema listo. Bajandolo..."); return; }
+        }
+        free(buf);
+        char m[120];
+        snprintf(m, sizeof(m), "Esperando a GitHub... %lu s (Cuadro: cancelar)", (unsigned long)((plat_ms() - t0) / 1000));
+        cr_msg(-1, "%s", m);
+    }
+    if (g_crCancel.load()) cr_msg(0, "Cancelado. El tema se crea igual en GitHub: aparecera en Mis temas.");
+    else cr_msg(4, "GitHub tarda demasiado. Mira Actions en GitHub y luego Mis temas > Triangulo.");
+}
+
+static void cr_begin() {
+    if (g_crState.load() == 1 || g_crState.load() == 2) return;
+    char tok[200];
+    if (!cr_token_read(tok, sizeof(tok))) { cr_msg(4, "Primero guarda tu token de GitHub (pagina de la PS4, abajo)."); return; }
+    CrJob &J = g_crJob;
+    memset(&J, 0, sizeof(J));
+    {
+        std::lock_guard<std::mutex> lk(g_crMx);
+        snprintf(J.file, sizeof(J.file), "%s", g_crFile);
+        snprintf(J.url, sizeof(J.url), "%s", g_crUrl);
+        snprintf(J.name, sizeof(J.name), "%s", g_crName);
+    }
+    if (!J.file[0] && !J.url[0]) { cr_msg(4, "Elige un fondo: sube una foto desde el iPhone o usa Buscar fondos."); return; }
+    const char *src = J.file[0] ? J.file : J.url;
+    if (!cr_is_image_or_video(src) && J.file[0]) { cr_msg(4, "Ese tipo de archivo no sirve (usa jpg, png, webp, gif o mp4)."); return; }
+    if (g_cr.mode == 1 && !cr_is_animated_src(src)) { cr_msg(4, "El modo Animado necesita un GIF o un video (mp4/mov/webm)."); return; }
+    if (strchr(J.url, '"') || strchr(J.url, '\\')) { cr_msg(4, "La URL tiene caracteres no validos."); return; }
+    snprintf(J.id, sizeof(J.id), "t%ld", (long)time(NULL));
+    if (!J.name[0]) snprintf(J.name, sizeof(J.name), "Tema %s", J.id + (strlen(J.id) > 5 ? strlen(J.id) - 5 : 0));
+    J.o = g_cr;
+    g_crCancel = 0;
+    g_crReady = 0;
+    cr_msg(1, "Preparando el pedido...");
+    try {
+        std::thread(cr_worker).detach();
+    } catch (...) { cr_msg(4, "No se pudo iniciar el envio."); }
+}
+
+// ---------- servidor web para el iPhone ----------
+static void cs_find_ip() {
+    snprintf(g_csIp, sizeof(g_csIp), "?");
+    if (!getsockname) return;
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return;
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_port = htons(53);
+    unsigned char *b = (unsigned char *)&a.sin_addr;
+    b[0] = 8; b[1] = 8; b[2] = 8; b[3] = 8;
+    if (connect(fd, (struct sockaddr *)&a, sizeof(a)) == 0) {
+        struct sockaddr_in me;
+        socklen_t l = sizeof(me);
+        memset(&me, 0, sizeof(me));
+        if (getsockname(fd, (struct sockaddr *)&me, &l) == 0) {
+            unsigned char *m = (unsigned char *)&me.sin_addr;
+            if (m[0] | m[1] | m[2] | m[3]) snprintf(g_csIp, sizeof(g_csIp), "%d.%d.%d.%d", m[0], m[1], m[2], m[3]);
+        }
+    }
+    close(fd);
+}
+
+static const char CS_PAGE[] =
+    "<!doctype html><html><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Theme Studio</title><style>\n"
+    "body{font-family:-apple-system,Helvetica,Arial,sans-serif;background:#07070a;color:#f5f5f5;margin:0;padding:22px;max-width:640px;margin:auto}\n"
+    "h1{color:#d4af37;margin:.2em 0}p{color:#9a9ca8}\n"
+    "label.b,button{display:block;width:100%;box-sizing:border-box;padding:16px;margin:12px 0;border:0;border-radius:12px;font-size:18px;text-align:center;background:#d4af37;color:#141006;font-weight:700}\n"
+    "button.s{background:#1e9bff;color:#fff}button[disabled]{opacity:.4}input[type=file]{display:none}\n"
+    "input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:14px;margin:6px 0;border-radius:10px;border:1px solid #3a3f4b;background:#14151c;color:#eee;font-size:16px}\n"
+    ".f{background:#14151c;border-radius:10px;padding:10px 12px;margin:8px 0;word-break:break-all}\n"
+    ".bar{height:8px;background:#2a2d38;border-radius:4px;margin-top:6px}.bar i{display:block;height:8px;background:#d4af37;border-radius:4px;width:0}\n"
+    ".ok{color:#5ad28c}.er{color:#ff6b6b}summary{color:#d4af37;font-weight:700;margin:14px 0}\n"
+    "</style></head><body>\n"
+    "<h1>Theme Studio</h1><p>Elige la foto, GIF o video del tema y sube el archivo a la PS4. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
+    "<input id=nm type=text maxlength=40 placeholder='Nombre del tema' autocapitalize=words>\n"
+    "<label class=b for=f>1. Elegir foto / GIF / video</label><input id=f type=file accept='image/*,video/*'>\n"
+    "<div id=l></div><button id=go disabled>2. Subir a la PS4</button>\n"
+    "<details><summary>O pega la direccion (URL https) de una imagen</summary>\n"
+    "<input id=u type=text placeholder='https://...' autocapitalize=off autocorrect=off><button class=s id=gu type=button>Usar esta direccion</button></details>\n"
+    "<p id=t></p><p id=st class=ok></p>\n"
+    "<details><summary>Token de GitHub (una sola vez)</summary>\n"
+    "<p>Pega un token de GitHub con permiso Contents: Read and write solo para este repo. Se guarda solo en la PS4.</p>\n"
+    "<input id=tk type=password placeholder='github_pat_...' autocapitalize=off autocorrect=off><button class=s id=stk type=button>Guardar token</button><p id=ti></p></details>\n"
+    "<script>\n"
+    "var f=document.getElementById('f'),l=document.getElementById('l'),go=document.getElementById('go'),t=document.getElementById('t'),nm=document.getElementById('nm'),st=document.getElementById('st');\n"
+    "function q(){return encodeURIComponent(nm.value.trim())}\n"
+    "fetch('/info').then(function(r){return r.text()}).then(function(x){document.getElementById('ti').innerHTML=x=='1'?'<b class=ok>Token guardado en la PS4.</b>':'<span class=er>Todavia no hay token.</span>'}).catch(function(){});\n"
+    "document.getElementById('stk').onclick=function(){var v=document.getElementById('tk').value.trim();var x=new XMLHttpRequest();x.open('PUT','/token');\n"
+    "x.onload=function(){document.getElementById('ti').innerHTML=x.status==200?'<b class=ok>Token guardado.</b>':'<span class=er>Token no valido</span>';if(x.status==200)document.getElementById('tk').value=''};x.send(v)};\n"
+    "f.onchange=function(){l.innerHTML='';if(f.files.length){var d=document.createElement('div');d.className='f';\n"
+    "d.innerHTML=f.files[0].name+' ('+Math.round(f.files[0].size/1024)+' KB)<div class=bar><i></i></div>';l.appendChild(d)}go.disabled=!f.files.length};\n"
+    "go.onclick=function(){go.disabled=true;t.textContent='';var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();\n"
+    "x.open('PUT','/up?name='+encodeURIComponent(f.files[0].name)+'&tema='+q());\n"
+    "x.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=(100*e.loaded/e.total)+'%'};\n"
+    "x.onload=function(){if(x.status==200){bar.style.width='100%';t.innerHTML='<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>'}else{t.innerHTML='<span class=er>'+x.responseText+'</span>'}go.disabled=false};\n"
+    "x.onerror=function(){t.innerHTML='<span class=er>Error de red</span>';go.disabled=false};x.send(f.files[0])};\n"
+    "document.getElementById('gu').onclick=function(){var v=document.getElementById('u').value.trim();var x=new XMLHttpRequest();x.open('PUT','/url?tema='+q());\n"
+    "x.onload=function(){t.innerHTML=x.status==200?'<b class=ok>Direccion guardada. En la PS4 pulsa CREAR TEMA.</b>':'<span class=er>'+x.responseText+'</span>'};x.send(v)};\n"
+    "setInterval(function(){fetch('/estado').then(function(r){return r.text()}).then(function(x){st.textContent=x}).catch(function(){})},3000);\n"
+    "</script></body></html>\n";
+
+static void cs_reply(int fd, int code, const char *type, const char *body, size_t blen) {
+    char h[200];
+    int n = snprintf(h, sizeof(h), "HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", code,
+                     code == 200 ? "OK" : "ERR", type, (int)blen);
+    send_all(fd, h, (size_t)n);
+    if (blen) send_all(fd, body, blen);
+}
+
+static int cs_hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// Valor de un parametro de la peticion ("name" en /up?name=x&tema=y), decodificado.
+static bool cs_param(const char *req, const char *key, char *out, size_t cap) {
+    const char *u = strchr(req, ' ');   // salta el metodo ("PUT ")
+    if (!u) return false;
+    u++;
+    const char *sp = strchr(u, ' ');    // fin de la direccion
+    const char *q = strchr(u, '?');
+    if (!q || (sp && q > sp)) return false;
+    char pat[24];
+    snprintf(pat, sizeof(pat), "%s=", key);
+    for (const char *p = q + 1; p && (!sp || p < sp); ) {
+        if (!strncmp(p, pat, strlen(pat))) {
+            p += strlen(pat);
+            size_t o = 0;
+            for (; *p && *p != ' ' && *p != '&' && o + 1 < cap; p++) {
+                if (*p == '%' && cs_hex(p[1]) >= 0 && cs_hex(p[2]) >= 0) { out[o++] = (char)(cs_hex(p[1]) * 16 + cs_hex(p[2])); p += 2; }
+                else out[o++] = *p == '+' ? ' ' : *p;
+            }
+            out[o] = 0;
+            return true;
+        }
+        p = strchr(p, '&');
+        if (p) p++;
+    }
+    return false;
+}
+
+static void cs_set_name_from_req(const char *req) {
+    char raw[120], nm[48];
+    if (cs_param(req, "tema", raw, sizeof(raw)) && cr_clean_name(raw, nm, sizeof(nm))) {
+        std::lock_guard<std::mutex> lk(g_crMx);
+        snprintf(g_crName, sizeof(g_crName), "%s", nm);
+    }
+}
+
+static void cs_client(int fd) {
+    struct timeval tv;
+    tv.tv_sec = 20;
+    tv.tv_usec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    char *buf = (char *)malloc(65536 + 1);
+    if (!buf) { close(fd); return; }
+    int have = 0, hdrEnd = -1;
+    while (have < 8192 && hdrEnd < 0) {
+        ssize_t r = recv(fd, buf + have, (size_t)(8192 - have), 0);
+        if (r <= 0) break;
+        have += (int)r;
+        buf[have] = 0;
+        const char *e = strstr(buf, "\r\n\r\n");
+        if (e) hdrEnd = (int)(e - buf) + 4;
+    }
+    if (hdrEnd < 0) { free(buf); close(fd); return; }
+    buf[hdrEnd - 2] = 0;  // cabeceras como texto
+    long clen = -1;
+    header_has(buf, "Content-Length:", &clen);
+    if (!strncmp(buf, "GET ", 4)) {
+        if (!strncmp(buf + 4, "/ ", 2) || !strncmp(buf + 4, "/index", 6)) cs_reply(fd, 200, "text/html; charset=utf-8", CS_PAGE, sizeof(CS_PAGE) - 1);
+        else if (!strncmp(buf + 4, "/info", 5)) { char t[200]; cs_reply(fd, 200, "text/plain", cr_token_read(t, sizeof(t)) ? "1" : "0", 1); }
+        else if (!strncmp(buf + 4, "/estado", 7)) { char m[240]; cr_get_msg(m, sizeof(m)); cs_reply(fd, 200, "text/plain; charset=utf-8", m, strlen(m)); }
+        else cs_reply(fd, 404, "text/plain", "no", 2);
+    } else if (!strncmp(buf, "PUT /token", 10)) {
+        char tk[220] = "";
+        if (clen > 0 && clen < 200) {
+            int got = have - hdrEnd > clen ? (int)clen : have - hdrEnd;
+            if (got > 0) memcpy(tk, buf + hdrEnd, (size_t)got);
+            while (got < clen) {
+                ssize_t r = recv(fd, tk + got, (size_t)(clen - got), 0);
+                if (r <= 0) break;
+                got += (int)r;
+            }
+            tk[got < 210 ? got : 210] = 0;
+        }
+        char p[300];
+        cr_token_path(p, sizeof(p));
+        char clean[220];
+        size_t keep = 0;
+        for (char *c = tk; *c; c++)
+            if ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '-') clean[keep++] = *c;
+        clean[keep] = 0;
+        FILE *f = keep >= 20 ? fopen(p, "w") : NULL;
+        if (f) { fprintf(f, "%s\n", clean); fclose(f); cs_reply(fd, 200, "text/plain", "ok", 2); cr_msg(-1, "%s", "Token guardado en la PS4."); }
+        else cs_reply(fd, 400, "text/plain", "token no valido", 15);
+    } else if (!strncmp(buf, "PUT /url", 8)) {
+        char u[320] = "";
+        if (clen > 0 && clen < 300) {
+            int got = have - hdrEnd > clen ? (int)clen : have - hdrEnd;
+            if (got > 0) memcpy(u, buf + hdrEnd, (size_t)got);
+            while (got < clen) {
+                ssize_t r = recv(fd, u + got, (size_t)(clen - got), 0);
+                if (r <= 0) break;
+                got += (int)r;
+            }
+            u[got < 310 ? got : 310] = 0;
+        }
+        if (strncmp(u, "https://", 8) || strchr(u, '"') || strchr(u, '\\') || strlen(u) < 12) {
+            cs_reply(fd, 400, "text/plain", "La direccion debe empezar por https://", 38);
+        } else {
+            cs_set_name_from_req(buf);
+            { std::lock_guard<std::mutex> lk(g_crMx); snprintf(g_crUrl, sizeof(g_crUrl), "%s", u); g_crFile[0] = 0; }
+            cs_reply(fd, 200, "text/plain", "ok", 2);
+            cr_msg(-1, "%s", "Direccion de imagen recibida.");
+            g_csCount++;
+        }
+    } else if (!strncmp(buf, "PUT /up?name=", 13)) {
+        char raw[300], name[120];
+        if (!cs_param(buf, "name", raw, sizeof(raw))) raw[0] = 0;
+        cr_clean_file(raw, name, sizeof(name));
+        if (!cr_is_image_or_video(name)) {
+            cs_reply(fd, 400, "text/plain", "Usa jpg, png, webp, gif o mp4/mov", 33);
+            cr_msg(-1, "Rechazado (tipo no permitido): %.100s", name);
+        } else if (clen <= 0 || clen > CR_MAX_FILE) {
+            cs_reply(fd, 400, "text/plain", "El archivo debe pesar menos de 25 MB", 37);
+            cr_msg(-1, "%s", "Rechazado: el archivo pesa mas de 25 MB.");
+        } else {
+            char dir[300], part[460], fin[460];
+            snprintf(dir, sizeof(dir), "%s/inputs", plat_data_dir());
+            mkdir_p(dir);
+            snprintf(part, sizeof(part), "%s/%s.part", dir, name);
+            snprintf(fin, sizeof(fin), "%s/%s", dir, name);
+            FILE *fp = fopen(part, "wb");
+            bool ok = fp != NULL;
+            long got = 0;
+            g_csCur = 0;
+            g_csTot = clen;
+            if (ok && have > hdrEnd) {
+                long first = have - hdrEnd;
+                if (first > clen) first = clen;
+                ok = fwrite(buf + hdrEnd, 1, (size_t)first, fp) == (size_t)first;
+                got = first;
+            }
+            while (ok && got < clen) {
+                long want = clen - got < 65536 ? clen - got : 65536;
+                ssize_t r = recv(fd, buf, (size_t)want, 0);
+                if (r <= 0) { ok = false; break; }
+                if (fwrite(buf, 1, (size_t)r, fp) != (size_t)r) { ok = false; break; }
+                got += r;
+                g_csCur = got;
+            }
+            if (fp) fclose(fp);
+            if (ok) { remove(fin); ok = rename(part, fin) == 0; }
+            if (ok) {
+                cs_set_name_from_req(buf);
+                { std::lock_guard<std::mutex> lk(g_crMx); snprintf(g_crFile, sizeof(g_crFile), "%s", name); g_crUrl[0] = 0; }
+                cs_reply(fd, 200, "text/plain", "ok", 2);
+                cr_msg(-1, "Recibido: %.100s", name);
+                g_csCount++;
+            } else {
+                remove(part);
+                cs_reply(fd, 500, "text/plain", "No se pudo guardar el archivo", 29);
+                cr_msg(-1, "Fallo al recibir: %.100s", name);
+            }
+        }
+    } else {
+        cs_reply(fd, 404, "text/plain", "no", 2);
+    }
+    free(buf);
+    close(fd);
+}
+
+static void cs_server() {
+    g_csAlive = 1;
+    int lfd = socket(AF_INET, SOCK_STREAM, 0);
+    int port = 0;
+    if (lfd >= 0 && bind && listen && accept) {
+        int one = 1;
+        setsockopt(lfd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+        for (int p = CR_PORT_FIRST; p < CR_PORT_FIRST + 10 && !port; p++) {
+            struct sockaddr_in a;
+            memset(&a, 0, sizeof(a));
+            a.sin_family = AF_INET;
+            a.sin_port = htons((unsigned short)p);
+            if (bind(lfd, (struct sockaddr *)&a, sizeof(a)) == 0 && listen(lfd, 4) == 0) port = p;
+        }
+    }
+    if (!port) {
+        cr_msg(-1, "%s", "No se pudo abrir el servidor para el iPhone (red no disponible?).");
+        if (lfd >= 0) close(lfd);
+        g_csPort = 0;
+        g_csRun = 0;
+        g_csAlive = 0;
+        return;
+    }
+    struct timeval tv;
+    tv.tv_sec = 1;
+    tv.tv_usec = 0;
+    setsockopt(lfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    g_csPort = port;
+    while (g_csRun.load()) {
+        int c = accept(lfd, NULL, NULL);
+        if (c < 0) continue;
+        try { std::thread(cs_client, c).detach(); } catch (...) { close(c); }
+    }
+    close(lfd);
+    g_csPort = 0;
+    g_csAlive = 0;
+}
+
+static void cs_start() {
+    g_csRun = 1;
+    cs_find_ip();
+    if (g_csAlive.load()) return;  // el hilo anterior sigue sirviendo
+    g_csAlive = 1;
+    try { std::thread(cs_server).detach(); } catch (...) { g_csAlive = 0; g_csRun = 0; cr_msg(-1, "%s", "No se pudo iniciar el servidor."); }
+}
+static void cs_stop() { g_csRun = 0; }
+
+// ---------- Buscar fondos (Wallhaven, sin clave, solo contenido seguro) ----------
+struct WpCat { const char *label, *term; };
+static const WpCat WP_CATS[] = {
+    {"Naturaleza", "nature"}, {"Espacio", "space"}, {"Ciudad de noche", "city+night"}, {"Autos", "cars"},
+    {"Anime", "anime"}, {"Videojuegos", "gaming"}, {"Abstracto", "abstract"}, {"Minimalista", "minimalist"},
+    {"Animales", "animals"}, {"Playa", "beach"}, {"Montanas", "mountains"}, {"Neon", "neon"},
+};
+#define WP_NCATS ((int)(sizeof(WP_CATS) / sizeof(WP_CATS[0])))
+#define WP_MAX 24
+struct Wp { char url[220]; char res[16]; char id[16]; };
+static Wp g_wp[WP_MAX];
+static int g_wpN = 0;
+static int g_wpCat = 0, g_wpPage = 1;
+
+static void wp_search_url(char *out, size_t cap, int cat, int page) {
+    snprintf(out, cap, "https://wallhaven.cc/api/v1/search?q=%s&categories=100&purity=100&atleast=1920x1080&ratios=16x9&sorting=toplist&topRange=1y&page=%d",
+             WP_CATS[cat].term, page);
+}
+
+static int wp_parse(const char *json) {
+    int n = 0;
+    const char *p = json;
+    while (n < WP_MAX) {
+        const char *r = strstr(p, "\"resolution\":\"");
+        if (!r) break;
+        const char *pa = strstr(r, "\"path\":\"");
+        if (!pa) break;
+        Wp &w = g_wp[n];
+        memset(&w, 0, sizeof(w));
+        r += 14;
+        size_t k = 0;
+        while (*r && *r != '"' && k + 1 < sizeof(w.res)) w.res[k++] = *r++;
+        // id: ultimo "id":" antes de la resolucion
+        const char *idp = NULL;
+        for (const char *s = p; (s = strstr(s, "\"id\":\"")) && s < r; s += 6) idp = s;
+        if (idp) { idp += 6; k = 0; while (*idp && *idp != '"' && k + 1 < sizeof(w.id)) w.id[k++] = *idp++; }
+        pa += 8;
+        k = 0;
+        while (*pa && *pa != '"' && k + 1 < sizeof(w.url)) {
+            if (*pa == '\\' && pa[1] == '/') { w.url[k++] = '/'; pa += 2; }
+            else if (*pa == '\\') pa += 2;
+            else w.url[k++] = *pa++;
+        }
+        if (!strncmp(w.url, "https://", 8) && w.id[0]) n++;
+        p = pa;
+    }
+    return n;
+}
+
+// Elegir el fondo numero i de la lista de resultados.
+static void wp_choose(int i) {
+    if (i < 0 || i >= g_wpN) return;
+    std::lock_guard<std::mutex> lk(g_crMx);
+    snprintf(g_crUrl, sizeof(g_crUrl), "%s", g_wp[i].url);
+    g_crFile[0] = 0;
+    if (!g_crName[0]) snprintf(g_crName, sizeof(g_crName), "%s %s", WP_CATS[g_wpCat].label, g_wp[i].id);
+}

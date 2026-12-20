@@ -3,7 +3,8 @@ name: Build PS4 theme
 on:
   push:
     branches: [main]
-    paths: ["generator/**", ".github/workflows/build-theme.yml", "inputs/**"]
+    # Solo el pedido que escribe la app de la PS4 (inputs/pedido.json). Subir la foto antes NO dispara el build.
+    paths: ["inputs/pedido.json"]
   workflow_dispatch:
     inputs:
       input_file:
@@ -21,6 +22,17 @@ on:
       speed:
         description: "Animado: segundos por cuadro (0.1 = rapido, 0.3 = lento)"
         default: "0.1"
+      darken:
+        description: "Oscurecer el fondo, 0-60 (%)"
+        default: "0"
+      blur:
+        description: "Desenfoque, 0-20"
+        default: "0"
+      accent:
+        description: "Color de seleccion del tema"
+        type: choice
+        options: [blue, gold, white, red]
+        default: blue
       sample_repo:
         description: "Animado: repo con el sample de tema dinamico"
         default: "florinsdistortedvision/PS4DynamicThemeSample"
@@ -39,6 +51,17 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: "8.0.x" }
+
+      - name: Leer el pedido (app de la PS4 o formulario manual)
+        env:
+          RUN_FILE: ${{ inputs.input_file }}
+          RUN_NAME: ${{ inputs.name }}
+          RUN_KIND: ${{ inputs.kind }}
+          RUN_SPEED: ${{ inputs.speed }}
+          RUN_DARKEN: ${{ inputs.darken }}
+          RUN_BLUR: ${{ inputs.blur }}
+          RUN_ACCENT: ${{ inputs.accent }}
+        run: python3 generator/read_request.py
 
       - name: Dependencias (ffmpeg, Pillow, numpy)
         run: |
@@ -71,17 +94,13 @@ jobs:
           ls /tmp/pkgtool | head -30
 
       - name: Sample de tema dinamico (solo animado)
-        if: ${{ inputs.kind == 'animated' }}
+        if: ${{ env.IN_KIND == 'animated' }}
         run: git clone --depth 1 "https://github.com/${{ inputs.sample_repo || 'florinsdistortedvision/PS4DynamicThemeSample' }}.git" /tmp/sample
 
       - name: Generar carpeta del tema
-        env:
-          IN_FILE: ${{ inputs.input_file || 'inputs/ejemplo.png' }}
-          IN_NAME: ${{ inputs.name || 'Tema Prueba' }}
-          IN_SPEED: ${{ inputs.speed || '0.1' }}
-          IN_KIND: ${{ inputs.kind || 'static' }}
         run: |
-          ARGS=(--input "$IN_FILE" --name "$IN_NAME" --out build --speed "$IN_SPEED")
+          ARGS=(--input "$IN_FILE" --name "$IN_NAME" --out build --speed "$IN_SPEED" \
+                --darken "$IN_DARKEN" --blur "$IN_BLUR" --accent "$IN_ACCENT")
           if [ "$IN_KIND" = "animated" ]; then ARGS+=(--animated --base /tmp/sample); fi
           python generator/theme_gen.py "${ARGS[@]}"
 
@@ -112,9 +131,6 @@ jobs:
             build/theme.gp4
 
       - name: Guardar el .pkg en el repo (carpeta temas/) para bajarlo desde GitHub
-        env:
-          IN_NAME: ${{ inputs.name || 'Tema Prueba' }}
-          IN_KIND: ${{ inputs.kind || 'static' }}
         run: |
           pkg=$(ls out/*.pkg | head -1)
           mkdir -p temas
@@ -136,12 +152,16 @@ jobs:
               if f == new_file:
                   name = os.environ["IN_NAME"]
                   summary = ("Tema animado" if os.environ["IN_KIND"] == "animated" else "Tema estatico") + " hecho con tu generador"
+                  if os.environ.get("IN_ID"):
+                      summary += " [" + os.environ["IN_ID"] + "]"   # la app de la PS4 reconoce con esto su pedido
               out.append({"id": stem, "name": name, "summary": summary, "url": f, "size": os.path.getsize(f)})
           json.dump(out, open("temas.json", "w"), indent=1)
           PY
           git config user.name "theme build"
           git config user.email "actions@users.noreply.github.com"
           git add temas temas.json
+          # el pedido ya se uso: se borra junto con la foto subida (para no llenar el repo)
+          git rm -rq --ignore-unmatch inputs/pedido.json inputs/subidas inputs/descargas || true
           git commit -m "tema .pkg (automatico)" || exit 0
           git pull --rebase origin main || true
           git push origin HEAD:main

@@ -9,7 +9,7 @@ El .pkg lo construye despues PkgTool (ver workflow).
 import argparse, datetime, os, random, re, shutil, string, struct, subprocess, sys, tempfile
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
 
 SCENE_LIMIT = 6 * 1024 * 1024   # limite verificado en consola (CE-38196-7 si se pasa)
 MAX_FRAMES = 48
@@ -18,6 +18,19 @@ MAX_FRAMES = 48
 # ---------- imagenes ----------
 def cover(img, w, h):
     return ImageOps.fit(img.convert("RGB"), (w, h), Image.LANCZOS)
+
+
+ACCENTS = {"blue": "FF1E9BFF", "gold": "FFD4AF37", "white": "FFFFFFFF", "red": "FFFF4B4B"}
+
+
+def adjust_img(img, darken=0, blur=0):
+    """Personalizacion: darken = % de oscurecer (0-60), blur = radio de desenfoque en px sobre un ancho de 1920."""
+    img = img.convert("RGB")
+    if blur > 0:
+        img = img.filter(ImageFilter.GaussianBlur(blur * img.width / 1920))
+    if darken > 0:
+        img = ImageEnhance.Brightness(img).enhance(1 - min(darken, 60) / 100)
+    return img
 
 
 def save_png(img, path, w, h):
@@ -109,7 +122,8 @@ def write_sfo(path, title, cid, tid, creator):
 
 
 # ---------- theme.xml ----------
-def write_theme_xml(path, label, bgm=False):
+def write_theme_xml(path, label, bgm=False, accent="blue"):
+    focus = ACCENTS.get(accent, ACCENTS["blue"])
     label = re.sub(r"[^A-Za-z0-9_-]", "-", label) or "Theme"
     path.write_text(f"""<?xml version="1.0" encoding="utf-8"?>
 <theme>
@@ -118,7 +132,7 @@ def write_theme_xml(path, label, bgm=False):
     <label>{label}</label>
     <fontcolor>#FFFFFFFF</fontcolor>
     <fontshadowcolor>#FF000000</fontshadowcolor>
-    <focuscolor>#FF1E9BFF</focuscolor>
+    <focuscolor>#{focus}</focuscolor>
     <homescreen-dimmer>#00FFFFFF</homescreen-dimmer>
     <functionscreen-dimmer>#00FFFFFF</functionscreen-dimmer>
     <titlename-dimmer>#00FFFFFF</titlename-dimmer>
@@ -192,7 +206,7 @@ def build_static(img, image0):
     save_png(img, image0 / "texture/preview.png", 740, 416)
 
 
-def build_animated(src, base, image0, speed, w, h):
+def build_animated(src, base, image0, speed, w, h, darken=0, blur=0):
     base = Path(base)
     root = next((p.parent for p in base.rglob("theme.xml")), None)
     if root is None:
@@ -208,8 +222,8 @@ def build_animated(src, base, image0, speed, w, h):
     with tempfile.TemporaryDirectory() as t:
         frames = extract_frames(src, n, w, h, Path(t))
         for i, fp in enumerate(frames):
-            (raf / f"{i:02d}.dds").write_bytes(dds_bytes(Image.open(fp)))
-        first = Image.open(frames[0]).convert("RGB")
+            (raf / f"{i:02d}.dds").write_bytes(dds_bytes(adjust_img(Image.open(fp), darken, blur * w / 1920)))
+        first = adjust_img(Image.open(frames[0]), darken, blur * w / 1920)
     idx = raf / "index.xml"
     txt = idx.read_text(encoding="utf-8", errors="replace")
     txt, k = re.subn(r'wait\s*=\s*"[^"]*"', f'wait="{speed}"', txt)
@@ -232,6 +246,9 @@ def main():
     ap.add_argument("--speed", default="0.1", help="segundos por cuadro")
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--height", type=int, default=360)
+    ap.add_argument("--darken", type=int, default=0, help="oscurecer el fondo, 0-60 (%%)")
+    ap.add_argument("--blur", type=int, default=0, help="desenfoque, 0-20 (px sobre 1920)")
+    ap.add_argument("--accent", default="blue", choices=sorted(ACCENTS), help="color de seleccion del tema")
     a = ap.parse_args()
 
     src = Path(a.input)
@@ -245,7 +262,7 @@ def main():
     if a.animated:
         if not a.base:
             sys.exit("--animated necesita --base")
-        first = build_animated(src, a.base, image0, a.speed, a.width, a.height)
+        first = build_animated(src, a.base, image0, a.speed, a.width, a.height, a.darken, a.blur)
         art = first
     else:
         if is_video(src) and src.suffix.lower() != ".gif":
@@ -254,9 +271,10 @@ def main():
         else:
             art = Image.open(src)
             art.seek(0) if hasattr(art, "seek") else None
+        art = adjust_img(art, a.darken, a.blur)
         build_static(art, image0)
 
-    write_theme_xml(image0 / "theme.xml", a.name, bgm=(image0 / "sound/bgm_home.at9").exists())
+    write_theme_xml(image0 / "theme.xml", a.name, bgm=(image0 / "sound/bgm_home.at9").exists(), accent=a.accent)
     save_png(art, image0 / "sce_sys/icon0.png", 512, 512)
     save_png(art, image0 / "sce_sys/pic1.png", 1920, 1080)
     if a.animated:
