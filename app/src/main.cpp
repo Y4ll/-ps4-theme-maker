@@ -444,8 +444,8 @@ static void draw_preview_box(int x, int y, int w, int h) {
 #define MENU_N 8
 static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Foto desde iPhone", "Buscar fondos", "Mis temas", "Temas animados", "Estilo", "Buscar actualizacion", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
-    "Crea un tema normal o animado con tu foto (JPG/PNG) o GIF. Eliges modo, velocidad, oscurecer, desenfoque y color. Se crea aqui mismo en la PS4, sin GitHub.",
-    "Sube una foto o GIF desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
+    "Crea un tema normal o animado con tu foto, GIF o video. Eliges modo, velocidad, oscurecer, desenfoque y color. Se crea aqui mismo en la PS4, sin GitHub.",
+    "Sube una foto, GIF o video desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
     "Elige un fondo de pantalla por categoria (Wallhaven) y usalo como tema. Sin vista previa: se ve el codigo y la resolucion.",
     "Lista los temas de tu repo y baja el PKG a /data/pkg. Instalalo con Package Installer; la app borra el PKG al abrirse de nuevo.",
     "Solo los temas animados (GIF/video) hechos con el generador. Baja el PKG a /data/pkg; instalalo con Package Installer y aplicalo a mano en Ajustes > Temas.",

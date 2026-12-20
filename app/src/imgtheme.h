@@ -425,13 +425,30 @@ static inline std::string index_xml(int count, double wait) {
 typedef std::function<void(const char *)> Prog;
 
 // Crea el tema y deja el .pkg en outPath. Devuelve false y rellena err si algo falla.
-static inline bool make_theme(const Bytes &file, const std::string &name, const Opts &op, const std::string &outPath, const Prog &prog, std::string &err, std::string *cidOut = NULL) {
+static inline bool make_theme(const Bytes &file, const std::string &name, const Opts &op, const std::string &outPath, const Prog &prog, std::string &err, std::string *cidOut = NULL, const std::vector<Bytes> *frameFiles = NULL) {
     const int SCENE_LIMIT = 6 * 1024 * 1024;
     std::vector<std::pair<std::string, Bytes> > files;
     Img art;
     std::vector<Img> frames;
     prog("Leyendo la imagen...");
-    if (op.animated) {
+    if (frameFiles && !frameFiles->empty()) {  // cuadros de un video (los saca el iPhone) como JPG
+        if (!op.animated) {
+            if (!imgdec::decode_any((*frameFiles)[0].data(), (*frameFiles)[0].size(), art, err)) return false;
+        } else {
+            if (frameFiles->size() < 2) { err = "El video dio un solo cuadro."; return false; }
+            for (size_t i = 0; i < frameFiles->size() && i < 48; i++) {
+                Img c;
+                if (!imgdec::decode_any((*frameFiles)[i].data(), (*frameFiles)[i].size(), c, err)) return false;
+                if (i == 0) art = c;
+                Img f = cover(c, 640, 360);
+                adjust(f, op.darken, op.blur);
+                frames.push_back(f);
+                char m[80];
+                snprintf(m, sizeof(m), "Procesando cuadros %d/%d...", (int)frames.size(), (int)frameFiles->size());
+                prog(m);
+            }
+        }
+    } else if (op.animated) {
         imgdec::GifInfo gi;
         if (!(file.size() > 6 && !memcmp(file.data(), "GIF8", 4)) || !imgdec::gif_info(file.data(), file.size(), gi)) {
             err = "Para un tema animado hace falta un GIF (la PS4 no puede leer videos).";

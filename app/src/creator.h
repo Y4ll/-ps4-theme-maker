@@ -214,7 +214,24 @@ static void cr_worker() {
     CrJob J = g_crJob;
     char err[220] = "";
     Bytes data;
-    if (J.file[0]) {
+    std::vector<Bytes> frames;
+    int fn = 0, fi = 0;
+    if (J.file[0] && sscanf(J.file, "frame_%d_%d.jpg", &fi, &fn) == 2 && fn >= 1 && fn <= 48) {  // video convertido por el iPhone
+        for (int i = 0; i < fn; i++) {
+            char lp[400];
+            snprintf(lp, sizeof(lp), "%s/inputs/frame_%02d_%d.jpg", plat_data_dir(), i, fn);
+            FILE *f = fopen(lp, "rb");
+            if (!f) { char em[120]; snprintf(em, sizeof(em), "Faltan cuadros del video (%d de %d). Sube el video otra vez.", i, fn); cr_msg(4, "%s", em); return; }
+            fseek(f, 0, SEEK_END);
+            long sz = ftell(f);
+            fseek(f, 0, SEEK_SET);
+            Bytes b((size_t)(sz > 0 ? sz : 0));
+            if (sz <= 0 || fread(b.data(), 1, b.size(), f) != b.size()) { fclose(f); cr_msg(4, "No pude leer un cuadro del video."); return; }
+            fclose(f);
+            frames.push_back(b);
+        }
+        data = frames[0];
+    } else if (J.file[0]) {
         char lp[400];
         snprintf(lp, sizeof(lp), "%s/inputs/%s", plat_data_dir(), J.file);
         FILE *f = fopen(lp, "rb");
@@ -254,7 +271,7 @@ static void cr_worker() {
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
-    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2);
+    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
     cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);
 }
@@ -316,9 +333,9 @@ static const char CS_PAGE[] =
     ".bar{height:8px;background:#2a2d38;border-radius:4px;margin-top:6px}.bar i{display:block;height:8px;background:#d4af37;border-radius:4px;width:0}\n"
     ".ok{color:#5ad28c}.er{color:#ff6b6b}summary{color:#d4af37;font-weight:700;margin:14px 0}\n"
     "</style></head><body>\n"
-    "<h1>Theme Studio</h1><p>Elige la foto (JPG/PNG) o el GIF del tema y sube el archivo a la PS4. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
+    "<h1>Theme Studio</h1><p>Elige la foto, el GIF o el video del tema y sube el archivo a la PS4. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
     "<input id=nm type=text maxlength=40 placeholder='Nombre del tema' autocapitalize=words>\n"
-    "<label class=b for=f>1. Elegir foto o GIF</label><input id=f type=file accept='image/*'>\n"
+    "<label class=b for=f>1. Elegir foto, GIF o video</label><input id=f type=file accept='image/*,video/*'>\n"
     "<div id=l></div><button id=go disabled>2. Subir a la PS4</button>\n"
     "<details><summary>O pega la direccion (URL https) de una imagen</summary>\n"
     "<input id=u type=text placeholder='https://...' autocapitalize=off autocorrect=off><button class=s id=gu type=button>Usar esta direccion</button></details>\n"
@@ -328,7 +345,16 @@ static const char CS_PAGE[] =
     "function q(){return encodeURIComponent(nm.value.trim())}\n"
     "f.onchange=function(){l.innerHTML='';if(f.files.length){var d=document.createElement('div');d.className='f';\n"
     "d.innerHTML=f.files[0].name+' ('+Math.round(f.files[0].size/1024)+' KB)<div class=bar><i></i></div>';l.appendChild(d)}go.disabled=!f.files.length};\n"
-    "go.onclick=function(){go.disabled=true;t.textContent='';var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();\n"
+    "function vid(file,done){var v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=URL.createObjectURL(file);\n"
+    "v.onerror=function(){done(null,'Este video no se puede leer en el iPhone')};\n"
+    "v.onloadedmetadata=function(){var d=v.duration;if(!isFinite(d)||d<=0){done(null,'No pude leer la duracion del video');return}\n"
+    "var span=Math.min(d,10),n=48,W=1280,H=720,cv=document.createElement('canvas');cv.width=W;cv.height=H;var cx=cv.getContext('2d'),i=0,nm0=q();\n"
+    "function up(b,k){var x=new XMLHttpRequest();x.open('PUT','/up?name=frame_'+(k<10?'0':'')+k+'_'+n+'.jpg&tema='+nm0);x.onload=function(){if(x.status==200){i++;nxt()}else done(null,x.responseText)};x.onerror=function(){done(null,'Error de red')};x.send(b)}\n"
+    "function nxt(){if(i>=n){done(true);return}t.textContent='Procesando el video en el iPhone: '+i+'/'+n;v.currentTime=Math.min(d-0.05,i*span/n)}\n"
+    "v.onseeked=function(){var sw=v.videoWidth,sh=v.videoHeight,a=W/H,cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;cx.drawImage(v,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,W,H);cv.toBlob(function(b){up(b,i)},'image/jpeg',0.85)};\n"
+    "nxt()}}\n"
+    "go.onclick=function(){go.disabled=true;t.textContent='';if(f.files[0].type.indexOf('video')==0){vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'});return}\n"
+    "var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();\n"
     "x.open('PUT','/up?name='+encodeURIComponent(f.files[0].name)+'&tema='+q());\n"
     "x.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=(100*e.loaded/e.total)+'%'};\n"
     "x.onload=function(){if(x.status==200){bar.style.width='100%';t.innerHTML='<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>'}else{t.innerHTML='<span class=er>'+x.responseText+'</span>'}go.disabled=false};\n"
