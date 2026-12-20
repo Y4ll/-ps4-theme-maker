@@ -12,5 +12,12 @@
   "summary": "Tema de PS4",
   "url": "temas/UP0000-CUSA66440_00-JU07AO6IA8W6ID6X.pkg",
   "size": 1900544
+ },
+ {
+  "id": "UP0000-CUSA72296_00-XBSR8V0W7PTUC51J",
+  "name": "Tema Prueba",
+  "summary": "Tema estatico hecho con tu generador",
+  "url": "temas/UP0000-CUSA72296_00-XBSR8V0W7PTUC51J.pkg",
+  "size": 1900544
  }
 ]
