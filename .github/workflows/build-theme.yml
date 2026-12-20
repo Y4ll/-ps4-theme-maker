@@ -93,13 +93,36 @@ jobs:
             build/theme.gp4
 
       - name: Guardar el .pkg en el repo (carpeta temas/) para bajarlo desde GitHub
+        env:
+          IN_NAME: ${{ inputs.name || 'Tema Prueba' }}
+          IN_KIND: ${{ inputs.kind || 'static' }}
         run: |
           pkg=$(ls out/*.pkg | head -1)
           mkdir -p temas
           cp "$pkg" "temas/$(basename "$pkg")"
+          # temas.json: catalogo que lee la app Theme Studio en la PS4
+          python3 - <<'PY'
+          import json, os, glob
+          old = {}
+          if os.path.exists("temas.json"):
+              for e in json.load(open("temas.json")):
+                  old[e["url"]] = e
+          new_file = "temas/" + os.path.basename(sorted(glob.glob("out/*.pkg"))[0])
+          out = []
+          for f in sorted(glob.glob("temas/*.pkg")):
+              e = old.get(f, {})
+              stem = os.path.basename(f)[:-4]
+              name = e.get("name") or stem
+              summary = e.get("summary") or "Tema de PS4"
+              if f == new_file:
+                  name = os.environ["IN_NAME"]
+                  summary = ("Tema animado" if os.environ["IN_KIND"] == "animated" else "Tema estatico") + " hecho con tu generador"
+              out.append({"id": stem, "name": name, "summary": summary, "url": f, "size": os.path.getsize(f)})
+          json.dump(out, open("temas.json", "w"), indent=1)
+          PY
           git config user.name "theme build"
           git config user.email "actions@users.noreply.github.com"
-          git add temas
+          git add temas temas.json
           git commit -m "tema .pkg (automatico)" || exit 0
           git pull --rebase origin main || true
           git push origin HEAD:main

@@ -14,3 +14,14 @@ El generador corre en GitHub Actions; no necesitas PC.
 - Animado: usa el sample de tema dinamico, reemplaza sus cuadros .dds con tu video (640x360, limite 6 MiB / 48 cuadros) y ajusta la velocidad.
 - Es fpkg: el tema no sobrevive a un reinicio, hay que reaplicarlo.
 - Cada build genera un Content ID nuevo automaticamente.
+
+## App de la PS4: Theme Studio
+Carpeta `app/` (OpenOrbis, compilada con GitHub Actions, base: McStore). La v1 muestra un menu minimalista,
+lista los temas de `temas.json` (los que crea el generador) y baja el PKG a `/data/pkg`.
+Aun NO convierte fotos dentro de la PS4: las opciones "Foto desde iPhone" y "Buscar fondos" son marcadores.
+
+### Actualizacion automatica (igual que McStore)
+- `VERSION` (raiz) se pasa al Makefile como `APP_VERSION`. Sube el numero para publicar una version nueva.
+- Al cambiar `app/**` o `VERSION`, el workflow "Build app PKG" compila y publica `ThemeStudio.pkg` y `app_update.json` en el repo.
+- En la PS4: **L3** busca version nueva; **L3** otra vez baja `ThemeStudio-<version>.pkg` a `/data/pkg`. Se instala a mano desde Package Installer (no se instala sola).
+- Al abrir, la app borra los `ThemeStudio-*.pkg` viejos ya instalados.
