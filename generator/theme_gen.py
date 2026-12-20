@@ -206,32 +206,28 @@ def build_static(img, image0):
     save_png(img, image0 / "texture/preview.png", 740, 416)
 
 
-def build_animated(src, base, image0, speed, w, h, darken=0, blur=0):
-    base = Path(base)
-    root = next((p.parent for p in base.rglob("theme.xml")), None)
-    if root is None:
-        sys.exit("La base (sample) no tiene theme.xml")
-    shutil.copytree(root, image0, ignore=shutil.ignore_patterns(".git*", "*.md", "*.zip"))
+def build_animated(src, image0, speed, w, h, darken=0, blur=0):
+    """Escena animada propia: un plano compartido (plane.mdx) + un .dds por cuadro + index.xml."""
+    import ps4_mdx, ps4_raf
+    frame_bytes = (w // 4) * (h // 4) * 8 + 128
+    n = max(1, min(MAX_FRAMES, (SCENE_LIMIT - 8192) // frame_bytes))
     raf = image0 / "scene/background.raf"
-    old = sorted(raf.glob("*.dds"))
-    n = len(old)
-    if not 1 <= n <= MAX_FRAMES:
-        sys.exit(f"La base tiene {n} cuadros .dds; esperaba entre 1 y {MAX_FRAMES}")
-    for f in old:
-        f.unlink()
+    raf.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as t:
         frames = extract_frames(src, n, w, h, Path(t))
+        names = []
         for i, fp in enumerate(frames):
-            (raf / f"{i:02d}.dds").write_bytes(dds_bytes(adjust_img(Image.open(fp), darken, blur * w / 1920)))
+            name = f"{i:02d}.dds"
+            (raf / name).write_bytes(dds_bytes(adjust_img(Image.open(fp), darken, blur * w / 1920)))
+            names.append(name)
         first = adjust_img(Image.open(frames[0]), darken, blur * w / 1920)
-    idx = raf / "index.xml"
-    txt = idx.read_text(encoding="utf-8", errors="replace")
-    txt, k = re.subn(r'wait\s*=\s*"[^"]*"', f'wait="{speed}"', txt)
-    idx.write_text(txt, encoding="utf-8", newline="\n")
+    hw, hh = ps4_raf.plane_half_size()
+    (raf / "plane.mdx").write_bytes(ps4_mdx.quad_model(half_w=hw, half_h=hh, depth=ps4_raf.PLANE_DEPTH))
+    (raf / "index.xml").write_text(ps4_raf.build_scene(names, float(speed)), encoding="utf-8", newline="\n")
     size = sum(p.stat().st_size for p in raf.rglob("*") if p.is_file())
     if size > SCENE_LIMIT:
         sys.exit(f"Escena de {size/1048576:.1f} MiB > 6 MiB: baja la resolucion")
-    print(f"animado: {n} cuadros {w}x{h}, {k} valores wait={speed}, escena {size/1048576:.2f} MiB")
+    print(f"animado: {n} cuadros {w}x{h}, wait={speed}s, escena {size/1048576:.2f} MiB")
     return first
 
 
@@ -242,7 +238,7 @@ def main():
     ap.add_argument("--creator", default="Y4ll")
     ap.add_argument("--out", default="build")
     ap.add_argument("--animated", action="store_true")
-    ap.add_argument("--base", help="carpeta del sample de tema dinamico")
+    ap.add_argument("--base", help="(ya no se usa)")
     ap.add_argument("--speed", default="0.1", help="segundos por cuadro")
     ap.add_argument("--width", type=int, default=640)
     ap.add_argument("--height", type=int, default=360)
@@ -260,9 +256,7 @@ def main():
     print("Content ID:", cid)
 
     if a.animated:
-        if not a.base:
-            sys.exit("--animated necesita --base")
-        first = build_animated(src, a.base, image0, a.speed, a.width, a.height, a.darken, a.blur)
+        first = build_animated(src, image0, a.speed, a.width, a.height, a.darken, a.blur)
         art = first
     else:
         if is_video(src) and src.suffix.lower() != ".gif":
