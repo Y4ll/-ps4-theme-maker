@@ -211,16 +211,21 @@ static int ver_cmp(const char *x, const char *y) {  // >0 si x es mas nueva que 
     return 0;
 }
 
-// Al abrir la app: borra de /data/pkg los ThemeStudio-X.pkg que ya estan instalados (version <= la actual),
-// para que no queden en Package Installer despues de actualizar.
+// Al abrir la app borra de /data/pkg lo que ya se uso:
+//  - ThemeStudio-X.pkg con version <= la actual (la app ya esta actualizada), como McStore.
+//  - Tema-*.pkg (temas bajados en una sesion anterior): para instalarlos hay que salir de la app a Package Installer,
+//    asi que al volver a abrirla ya estan instalados. Tambien los .part de descargas cortadas.
+static int g_cleaned = 0;
 static void pkg_cleanup_cb(const char *name, void *) {
-    size_t pl = strlen(APP_PKG_PREFIX);
-    if (strncmp(name, APP_PKG_PREFIX, pl) || !strstr(name, ".pkg")) return;
-    if (ver_cmp(name + pl, APP_VERSION) <= 0) {
-        char p[300];
-        snprintf(p, sizeof(p), "%s/%s", PKG_DIR, name);
-        remove(p);
+    char p[300];
+    snprintf(p, sizeof(p), "%s/%s", PKG_DIR, name);
+    size_t n = strlen(name), pl = strlen(APP_PKG_PREFIX);
+    if (!strncmp(name, "Tema-", 5) && ((n > 4 && !strcmp(name + n - 4, ".pkg")) || (n > 9 && !strcmp(name + n - 9, ".pkg.part")))) {
+        if (remove(p) == 0) g_cleaned++;
+        return;
     }
+    if (strncmp(name, APP_PKG_PREFIX, pl) || !strstr(name, ".pkg")) return;
+    if (ver_cmp(name + pl, APP_VERSION) <= 0 && remove(p) == 0) g_cleaned++;
 }
 static void pkg_cleanup() { plat_listdir(PKG_DIR, pkg_cleanup_cb, NULL); }
 
@@ -297,7 +302,7 @@ static void job_poll() {
     } else if (kind == 2) {
         if (g_j.ok) {
             if (g_pkgDl) set_status(C_OK, "Listo: instala ThemeStudio-%s.pkg desde Package Installer.", g_upd.ver);
-            else set_status(C_OK, "Tema en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas.");
+            else set_status(C_OK, "Tema en /data/pkg. Instalalo con Package Installer; al reabrir la app se borra solo.");
         } else {
             set_status(C_ERR, "Fallo la descarga: %s", g_j.err);
         }
@@ -406,7 +411,7 @@ static void draw_preview_box(int x, int y, int w, int h) {
 #define MENU_N 6
 static const char *MENU_LABEL[MENU_N] = {"Mis temas", "Foto desde iPhone", "Buscar fondos", "Estilo", "Buscar actualizacion", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
-    "Lista los temas que ya hizo tu repo (carpeta temas/) y baja el PKG a /data/pkg para instalarlo con Package Installer.",
+    "Lista los temas de tu repo y baja el PKG a /data/pkg. Instalalo con Package Installer; la app borra el PKG al abrirse de nuevo.",
     "Proximamente: subir una foto de tu iPhone por un servidor web local, como hace McStore, y convertirla en tema.",
     "Proximamente: buscar fondos de pantalla dentro de la app y usarlos como tema.",
     "Cambia los colores de la app. X para alternar entre los estilos.",
@@ -464,7 +469,7 @@ static void draw_themes() {
         text(px, py + ph + 36, s, 2, C_ACC);
         wrap_text(px, py + ph + 80, it.summary[0] ? it.summary : "Tema de PS4 hecho con tu generador.", 58, 2, C_TEXT, 3);
     }
-    draw_footer("X: bajar PKG   Triangulo: recargar   Circulo: volver");
+    draw_footer("X: bajar PKG   Cuadro: borrar PKG   Triangulo: recargar   Circulo: volver");
 }
 
 static void draw_about() {
@@ -584,6 +589,12 @@ static void input_themes(uint32_t p) {
     if (g_sel >= g_top + 9) g_top = g_sel - 8;
     if (p & BTN_CIRCLE) { g_scr = S_MENU; g_sel = 0; return; }
     if (p & BTN_TRIANGLE) theme_list_load();
+    if (p & BTN_SQUARE) {
+        g_cleaned = 0;
+        pkg_cleanup();
+        if (g_cleaned) set_status(C_OK, "Borrados %d PKG de /data/pkg.", g_cleaned);
+        else set_status(C_DIM, "No hay PKG de temas para borrar.");
+    }
     if (p & BTN_L3) check_app_update();
     if (p & BTN_CROSS) theme_download(g_sel);
 }
