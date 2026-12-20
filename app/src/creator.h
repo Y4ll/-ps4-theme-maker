@@ -353,7 +353,12 @@ static const char CS_PAGE[] =
     "function nxt(){if(i>=n){done(true);return}t.textContent='Procesando el video en el iPhone: '+i+'/'+n;v.currentTime=Math.min(d-0.05,i*span/n)}\n"
     "v.onseeked=function(){var sw=v.videoWidth,sh=v.videoHeight,a=W/H,cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;cx.drawImage(v,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,W,H);cv.toBlob(function(b){up(b,i)},'image/jpeg',0.85)};\n"
     "nxt()}}\n"
-    "go.onclick=function(){go.disabled=true;t.textContent='';if(f.files[0].type.indexOf('video')==0){vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'});return}\n"
+    "function conv(file,done){var im=new Image();im.onload=function(){var m=Math.min(1,2560/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*m);c.height=Math.round(im.naturalHeight*m);c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.toBlob(function(b){done(b)},'image/jpeg',0.9)};im.onerror=function(){done(null)};im.src=URL.createObjectURL(file)}\n"
+    "function sendf(blob,name){var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();x.open('PUT','/up?name='+encodeURIComponent(name)+'&tema='+q());\n"
+    "x.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=(100*e.loaded/e.total)+'%'};\n"
+    "x.onload=function(){if(x.status==200){bar.style.width='100%';t.innerHTML='<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>'}else{t.innerHTML='<span class=er>'+x.responseText+'</span>'}go.disabled=false};\n"
+    "x.onerror=function(){t.innerHTML='<span class=er>Error de red</span>';go.disabled=false};x.send(blob)}\n"
+    "go.onclick=function(){go.disabled=true;t.textContent='';var ty=f.files[0].type,nmf=f.files[0].name;if(ty.indexOf('image')==0&&!/^image\\/(jpeg|png|gif)$/.test(ty)){t.textContent='Convirtiendo la foto a JPG...';conv(f.files[0],function(b){if(!b){go.disabled=false;t.innerHTML='<span class=er>No pude leer esa foto</span>';return}sendf(b,nmf.replace(/\\.[^.]*$/,'')+'.jpg')});return}if(f.files[0].type.indexOf('video')==0){vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'});return}\n"
     "var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();\n"
     "x.open('PUT','/up?name='+encodeURIComponent(f.files[0].name)+'&tema='+q());\n"
     "x.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=(100*e.loaded/e.total)+'%'};\n"
@@ -366,7 +371,7 @@ static const char CS_PAGE[] =
 
 static void cs_reply(int fd, int code, const char *type, const char *body, size_t blen) {
     char h[200];
-    int n = snprintf(h, sizeof(h), "HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", code,
+    int n = snprintf(h, sizeof(h), "HTTP/1.0 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n", code,
                      code == 200 ? "OK" : "ERR", type, (int)blen);
     send_all(fd, h, (size_t)n);
     if (blen) send_all(fd, body, blen);

@@ -697,7 +697,7 @@ static inline bool decode_any(const uint8_t *d, size_t n, Img &o, std::string &e
         if (!got && err.empty()) err = "GIF danado.";
         return got;
     }
-    if (n >= 12 && !memcmp(d + 4, "ftyp", 4)) err = "Ese archivo es un video o HEIC: la PS4 no lo puede leer. Usa JPG, PNG o GIF.";
+    if (n >= 12 && !memcmp(d + 4, "ftyp", 4)) err = "La PS4 recibio un video/HEIC sin convertir: recarga la pagina de Safari (jala hacia abajo) y vuelve a subirlo.";
     else if (n >= 12 && !memcmp(d, "RIFF", 4)) err = "WebP no soportado. Usa JPG, PNG o GIF.";
     else err = "Formato no soportado. Usa JPG, PNG o GIF.";
     return false;

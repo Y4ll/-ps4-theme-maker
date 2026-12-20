@@ -42,4 +42,4 @@ El workflow tambien se puede lanzar a mano (Actions > Build PS4 theme) con los m
 "Crear tema" lee la foto (JPG/PNG) o el GIF en la propia consola, la ajusta (oscurecer, desenfoque, color), genera las imagenes / la escena animada
 y construye el .pkg firmado en `/data/pkg` (codigo: `app/src/imgdec.h`, `imgtheme.h`, `pkgbuild.h`). Se instala con Package Installer y se aplica a mano
 en Ajustes > Temas > Personalizado. Animado: GIF o video (maximo 48 cuadros, 6 MB de escena). Velocidad "60 fps" = 0.0167 s por cuadro (con 48 cuadros el bucle dura 0.8 s).
-Video: el iPhone (Safari) saca 48 cuadros del video (max 10 s) y los sube como JPG; la PS4 arma el tema. No soporta JPG progresivo ni WebP.
+Fotos HEIC/WebP: el iPhone las convierte a JPG antes de subirlas. Video: el iPhone (Safari) saca 48 cuadros del video (max 10 s) y los sube como JPG; la PS4 arma el tema. No soporta JPG progresivo ni WebP.
