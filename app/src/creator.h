@@ -28,8 +28,8 @@
 struct CrOpts { int mode, speed, darken, blur, accent; };
 static CrOpts g_cr = {0, 2, 0, 0, 0};
 static const char *CR_MODE[2] = {"Normal", "Animado"};
-static const char *CR_SPEED[4] = {"60 fps", "Rapido", "Medio", "Lento"};
-static const char *CR_SPEED_V[4] = {"0.0167", "0.05", "0.1", "0.2"};
+static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el video"};
+static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
 static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
 static const int CR_DARKEN_V[4] = {0, 15, 30, 45};
 static const char *CR_BLUR[4] = {"Ninguno", "Suave", "Medio", "Fuerte"};
@@ -215,11 +215,11 @@ static void cr_worker() {
     char err[220] = "";
     Bytes data;
     std::vector<Bytes> frames;
-    int fn = 0, fi = 0;
-    if (J.file[0] && sscanf(J.file, "frame_%d_%d.jpg", &fi, &fn) == 2 && fn >= 1 && fn <= 48) {  // video convertido por el iPhone
+    int fn = 0, fi = 0, durMs = 0;
+    if (J.file[0] && sscanf(J.file, "frame_%d_%d_%d.jpg", &fi, &fn, &durMs) == 3 && fn >= 1 && fn <= 48) {  // video convertido por el iPhone
         for (int i = 0; i < fn; i++) {
             char lp[400];
-            snprintf(lp, sizeof(lp), "%s/inputs/frame_%02d_%d.jpg", plat_data_dir(), i, fn);
+            snprintf(lp, sizeof(lp), "%s/inputs/frame_%02d_%d_%d.jpg", plat_data_dir(), i, fn, durMs);
             FILE *f = fopen(lp, "rb");
             if (!f) { char em[120]; snprintf(em, sizeof(em), "Faltan cuadros del video (%d de %d). Sube el video otra vez.", i, fn); cr_msg(4, "%s", em); return; }
             fseek(f, 0, SEEK_END);
@@ -257,6 +257,7 @@ static void cr_worker() {
     ithm::Opts op;
     op.animated = J.o.mode == 1;
     op.speed = atof(CR_SPEED_V[J.o.speed]);
+    if (J.o.speed == 4 && durMs > 0 && fn > 0) op.speed = durMs / 1000.0 / fn;  // el tema dura lo mismo que el video
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];
     op.accent = J.o.accent;
@@ -348,8 +349,8 @@ static const char CS_PAGE[] =
     "function vid(file,done){var v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=URL.createObjectURL(file);\n"
     "v.onerror=function(){done(null,'Este video no se puede leer en el iPhone')};\n"
     "v.onloadedmetadata=function(){var d=v.duration;if(!isFinite(d)||d<=0){done(null,'No pude leer la duracion del video');return}\n"
-    "var span=Math.min(d,10),n=48,W=1280,H=720,cv=document.createElement('canvas');cv.width=W;cv.height=H;var cx=cv.getContext('2d'),i=0,nm0=q();\n"
-    "function up(b,k){var x=new XMLHttpRequest();x.open('PUT','/up?name=frame_'+(k<10?'0':'')+k+'_'+n+'.jpg&tema='+nm0);x.onload=function(){if(x.status==200){i++;nxt()}else done(null,x.responseText)};x.onerror=function(){done(null,'Error de red')};x.send(b)}\n"
+    "var span=Math.min(d,20),n=48,W=1280,H=720,cv=document.createElement('canvas');cv.width=W;cv.height=H;var cx=cv.getContext('2d'),i=0,nm0=q();\n"
+    "function up(b,k){var x=new XMLHttpRequest();x.open('PUT','/up?name=frame_'+(k<10?'0':'')+k+'_'+n+'_'+Math.round(span*1000)+'.jpg&tema='+nm0);x.onload=function(){if(x.status==200){i++;nxt()}else done(null,x.responseText)};x.onerror=function(){done(null,'Error de red')};x.send(b)}\n"
     "function nxt(){if(i>=n){done(true);return}t.textContent='Procesando el video en el iPhone: '+i+'/'+n;v.currentTime=Math.min(d-0.05,i*span/n)}\n"
     "v.onseeked=function(){var sw=v.videoWidth,sh=v.videoHeight,a=W/H,cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;cx.drawImage(v,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,W,H);cv.toBlob(function(b){up(b,i)},'image/jpeg',0.85)};\n"
     "nxt()}}\n"
