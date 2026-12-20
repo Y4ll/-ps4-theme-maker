@@ -151,11 +151,7 @@ def write_gp4(path, image0, cid):
     <volume_type>pkg_ps4_theme</volume_type>
     <volume_id>PS4VOLUME</volume_id>
     <volume_ts>{ts}</volume_ts>
-    <package content_id="{cid}" passcode="{'0'*32}" storage_type="digital25" app_type="full"/>
-    <chunk_info chunk_count="1" scenario_count="1">
-      <chunks><chunk id="0" layer_no="0" label="Chunk #0"/></chunks>
-      <scenarios default_id="0"><scenario id="0" type="sp" initial_chunk_count="1" label="Scenario #0">0</scenario></scenarios>
-    </chunk_info>
+    <package content_id="{cid}" passcode="{'0'*32}"/>
   </volume>
   <files img_no="0">
     {fl}

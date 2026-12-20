@@ -57,6 +57,15 @@ jobs:
                          r"\1case VolumeType.pkg_ps4_theme:\n        case VolumeType.pkg_ps4_sf_theme:\n          break;", s, count=1)
           assert n == 1, "no se pudo parchar el validador"
           open(p, "w", encoding="utf-8", newline="").write(s)
+          # PkgBuilder escribe iro_tag = None en la CABECERA del .pkg aunque el param.sfo diga IRO_TAG=2.
+          # Los temas de Sony llevan SS_THEME (2) en la cabecera (offset 0x98); sin eso la PS4 lo trata como contenido
+          # adicional comun y no lo lista en Ajustes > Temas.
+          p = "/tmp/lop/LibOrbisPkg/PKG/PkgBuilder.cs"
+          s = open(p, encoding="utf-8-sig", newline="").read()
+          s, n = re.subn(r"iro_tag = IROTag\.None,",
+                         "iro_tag = volType == GP4.VolumeType.pkg_ps4_theme ? IROTag.SS_THEME : (volType == GP4.VolumeType.pkg_ps4_sf_theme ? IROTag.SF_THEME : IROTag.None),", s, count=1)
+          assert n == 1, "no se pudo parchar iro_tag de PkgBuilder"
+          open(p, "w", encoding="utf-8", newline="").write(s)
           PY
           dotnet publish /tmp/lop/PkgTool.Core/PkgTool.Core.csproj -c Release -o /tmp/pkgtool
           ls /tmp/pkgtool | head -30
@@ -82,6 +91,16 @@ jobs:
           dotnet /tmp/pkgtool/PkgTool.Core.dll pkg_build build/theme.gp4 out \
             || { echo "--- ayuda de PkgTool ---"; dotnet /tmp/pkgtool/PkgTool.Core.dll || true; exit 1; }
           ls -la out
+          # Comprobar la cabecera: iro_tag (offset 0x98) debe ser 2 en un tema.
+          python3 - <<'PY'
+          import glob, struct
+          for f in glob.glob("out/*.pkg"):
+              d = open(f, "rb").read(0xA0)
+              ct = struct.unpack(">I", d[0x74:0x78])[0]
+              iro = struct.unpack(">I", d[0x98:0x9C])[0]
+              print(f, "content_type=%#x iro_tag=%d" % (ct, iro))
+              assert iro == 2, "el .pkg no lleva iro_tag=2 en la cabecera: la PS4 no lo vera como tema"
+          PY
           for f in out/*.pkg; do dotnet /tmp/pkgtool/PkgTool.Core.dll pkg_validate "$f" || true; done
 
       - uses: actions/upload-artifact@v4
