@@ -48,6 +48,16 @@ jobs:
       - name: Compilar PkgTool (LibOrbisPkg)
         run: |
           git clone --depth 1 https://github.com/OpenOrbis/LibOrbisPkg.git /tmp/lop
+          # El validador de PkgTool rechaza pkg_ps4_theme aunque el constructor lo soporta: se parcha.
+          python3 - <<'PY'
+          import re
+          p = "/tmp/lop/LibOrbisPkg/GP4/Gp4Validator.cs"
+          s = open(p, encoding="utf-8-sig", newline="").read()
+          s, n = re.subn(r"(case VolumeType\.pkg_ps4_ac_nodata:\s*)break;",
+                         r"\1case VolumeType.pkg_ps4_theme:\n        case VolumeType.pkg_ps4_sf_theme:\n          break;", s, count=1)
+          assert n == 1, "no se pudo parchar el validador"
+          open(p, "w", encoding="utf-8", newline="").write(s)
+          PY
           dotnet publish /tmp/lop/PkgTool.Core/PkgTool.Core.csproj -c Release -o /tmp/pkgtool
           ls /tmp/pkgtool | head -30
 
