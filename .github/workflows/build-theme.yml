@@ -103,3 +103,10 @@ jobs:
           git commit -m "tema .pkg (automatico)" || exit 0
           git pull --rebase origin main || true
           git push origin HEAD:main
+
+      - name: Crear Release con el .pkg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="tema-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$tag" out/*.pkg --title "Tema $tag" --notes "Tema de PS4 generado automaticamente. Instalar con GoldHEN > Package Installer y aplicar en Ajustes > Temas."
