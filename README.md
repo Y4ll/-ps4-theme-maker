@@ -18,6 +18,7 @@ El generador corre en GitHub Actions; no necesitas PC.
 ## App de la PS4: Theme Studio
 Carpeta `app/` (OpenOrbis, compilada con GitHub Actions, base: McStore). La v1 muestra un menu minimalista,
 lista los temas de `temas.json` (los que crea el generador) y baja el PKG a `/data/pkg`.
+El menu "Temas animados" muestra solo los temas animados (los creados con `kind = animated` en Actions).
 Aun NO convierte fotos dentro de la PS4: las opciones "Foto desde iPhone" y "Buscar fondos" son marcadores.
 
 ### Actualizacion automatica (igual que McStore)

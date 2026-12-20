@@ -55,8 +55,11 @@ static int g_sel = 0, g_top = 0;
 static char g_status[260] = "";
 static uint32_t g_statusCol;
 static char g_updHint[48] = "";  // "Nueva version X (L3)" cuando hay actualizacion
-static Item g_themes[MAX_THEMES];
+static Item g_all[MAX_THEMES];     // catalogo completo (temas.json)
+static int g_allN = 0;
+static Item g_themes[MAX_THEMES];  // lo que se ve: todos o solo los animados
 static int g_themeN = 0;
+static int g_filter = 0;           // 0 = todos, 1 = solo animados
 static bool g_themesLoaded = false;
 
 static void set_status(uint32_t col, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -250,6 +253,17 @@ static void check_app_update() {
     job_start(3, url, NULL, NULL);
 }
 
+static bool is_animated(const Item &it) { return strncmp(it.summary, "Tema animado", 12) == 0; }
+
+// Copia de g_all a g_themes segun el filtro (sin volver a bajar el json).
+static void apply_filter() {
+    g_themeN = 0;
+    for (int i = 0; i < g_allN; i++)
+        if (g_filter == 0 || is_animated(g_all[i])) g_themes[g_themeN++] = g_all[i];
+    g_sel = 0;
+    g_top = 0;
+}
+
 static void theme_list_load() {
     if (g_active) return;
     set_status(C_TEXT, "Cargando temas del repo...");
@@ -290,11 +304,11 @@ static void job_poll() {
     }
     if (kind == 1) {
         if (g_j.ok) {
-            g_themeN = parse_items(g_j.raw, g_themes, MAX_THEMES);
+            g_allN = parse_items(g_j.raw, g_all, MAX_THEMES);
             g_themesLoaded = true;
-            g_sel = 0;
-            g_top = 0;
+            apply_filter();
             if (g_themeN) set_status(C_OK, "%d tema(s). X: bajar el PKG a /data/pkg.", g_themeN);
+            else if (g_filter) set_status(C_DIM, "Todavia no hay temas animados. Crea uno con el generador (Actions, tipo animated).");
             else set_status(C_DIM, "Todavia no hay temas en el repo (temas.json vacio).");
         } else {
             set_status(C_ERR, "No pude cargar los temas: %s", g_j.err);
@@ -408,10 +422,11 @@ static void draw_preview_box(int x, int y, int w, int h) {
     }
 }
 
-#define MENU_N 6
-static const char *MENU_LABEL[MENU_N] = {"Mis temas", "Foto desde iPhone", "Buscar fondos", "Estilo", "Buscar actualizacion", "Acerca de"};
+#define MENU_N 7
+static const char *MENU_LABEL[MENU_N] = {"Mis temas", "Temas animados", "Foto desde iPhone", "Buscar fondos", "Estilo", "Buscar actualizacion", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
     "Lista los temas de tu repo y baja el PKG a /data/pkg. Instalalo con Package Installer; la app borra el PKG al abrirse de nuevo.",
+    "Solo los temas animados (GIF/video) hechos con el generador. Baja el PKG a /data/pkg; instalalo con Package Installer y aplicalo a mano en Ajustes > Temas.",
     "Proximamente: subir una foto de tu iPhone por un servidor web local, como hace McStore, y convertirla en tema.",
     "Proximamente: buscar fondos de pantalla dentro de la app y usarlos como tema.",
     "Cambia los colores de la app. X para alternar entre los estilos.",
@@ -432,7 +447,7 @@ static void draw_menu() {
             fill(x, ry, w, rh - 10, C_PANEL);
         }
         char lb[96];
-        if (i == 3) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
+        if (i == 4) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
         else snprintf(lb, sizeof(lb), "%s", MENU_LABEL[i]);
         text(x + 36, ry + 18, lb, 3, sel ? C_TEXT : C_DIM, 26);
     }
@@ -444,12 +459,12 @@ static void draw_menu() {
 }
 
 static void draw_themes() {
-    draw_header("Mis temas (repo)");
+    draw_header(g_filter ? "Temas animados (repo)" : "Mis temas (repo)");
     int x = 80, y = 210, w = 720, rh = 72, rows = 9;
     if (!g_themesLoaded) {
         text(x, y + 20, g_active ? "Cargando..." : "No se cargo la lista. Triangulo: reintentar.", 2, C_DIM);
     } else if (g_themeN == 0) {
-        text(x, y + 20, "Todavia no hay temas en el repo.", 2, C_DIM);
+        text(x, y + 20, g_filter ? "Todavia no hay temas animados." : "Todavia no hay temas en el repo.", 2, C_DIM);
     }
     for (int i = 0; i < rows && g_top + i < g_themeN; i++) {
         int idx = g_top + i, ry = y + i * rh;
@@ -563,21 +578,24 @@ static void input_menu(uint32_t p) {
     if (!(p & BTN_CROSS)) return;
     switch (g_sel) {
         case 0:
+        case 1:
+            g_filter = g_sel;  // 0 = todos, 1 = solo animados
             g_scr = S_THEMES;
             g_sel = 0;
             g_top = 0;
             if (!g_themesLoaded) theme_list_load();
+            else apply_filter();
             break;
-        case 1: set_status(C_DIM, "Proximamente: subir foto desde el iPhone (servidor web local)."); break;
-        case 2: set_status(C_DIM, "Proximamente: buscar fondos dentro de la app."); break;
-        case 3:
+        case 2: set_status(C_DIM, "Proximamente: subir foto desde el iPhone (servidor web local)."); break;
+        case 3: set_status(C_DIM, "Proximamente: buscar fondos dentro de la app."); break;
+        case 4:
             g_style = (g_style + 1) % NSTYLES;
             apply_style(g_style);
             config_save();
             set_status(C_OK, "Estilo: %s", STYLE_NAME[g_style]);
             break;
-        case 4: check_app_update(); break;
-        case 5: g_scr = S_ABOUT; break;
+        case 5: check_app_update(); break;
+        case 6: g_scr = S_ABOUT; break;
     }
 }
 
