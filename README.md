@@ -64,3 +64,6 @@ Crear tema corre en un hilo con pila de 16 MB, el decodificador de video va en e
 - Compresor DXT1 mejorado (eje principal + minimos cuadrados): +1.6 dB de calidad en la misma escena.
 - Nuevo modo "Animado CALIDAD": 24 cuadros de 960x540 (casi el limite de 6 MB). Experimental: no se sabe si la PS4 acepta 960x540.
 - Calidad nativa 1280x720 = solo 13 cuadros por escena (460 KB cada uno), por el limite de tamano.
+
+## v1.14 - Animado GRANDE
+Un solo modo para calidad + fluidez: 128 cuadros de 640x360 (14.7 MB). Se apoya en la guia vieja de ConsoleMods (16 MB de cuadros, 34 cuadros 1280x720 = 15.6 MB), pero otros proyectos dicen que el limite real es 6 MiB (error CE-38196-7 al aplicar). Experimental: depende de tu PS4 (firmware 13.52). Si falla, usa "Animado (48 cuadros, seguro)". Se quitan los modos MAXIMO 384x216 y CALIDAD 960x540.

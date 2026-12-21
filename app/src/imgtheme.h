@@ -20,7 +20,8 @@ struct Opts {
     int darken = 0;      // 0-60 %
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
-    int maxFrames = 48, fw = 640, fh = 360;  // modo maximo: 128 cuadros de 384x216
+    int maxFrames = 48, fw = 640, fh = 360;
+    int sceneLimit = 6 * 1024 * 1024;  // modo GRANDE: 16 MB (experimental)
     std::string videoPath;       // si no esta vacio: video MP4/MOV (H.264) que se lee dentro de la PS4
     bool (*cancel)() = NULL;     // devuelve true si el usuario cancelo
 };
@@ -411,7 +412,7 @@ typedef std::function<void(const char *)> Prog;
 
 // Crea el tema y deja el .pkg en outPath. Devuelve false y rellena err si algo falla.
 static inline bool make_theme(const Bytes &file, const std::string &name, const Opts &op, const std::string &outPath, const Prog &prog, std::string &err, std::string *cidOut = NULL, const std::vector<Bytes> *frameFiles = NULL) {
-    const int SCENE_LIMIT = 6 * 1024 * 1024;
+    const int SCENE_LIMIT = op.sceneLimit;
     std::vector<std::pair<std::string, Bytes> > files;
     Img art;
     std::vector<Img> frames;
@@ -507,7 +508,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
         files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml((int)frames.size(), op.realSec > 0 ? op.realSec / frames.size() : op.speed))});
         size_t tot = 0;
         for (size_t i = 0; i < files.size(); i++) if (files[i].first.compare(0, 21, "scene/background.raf/") == 0) tot += files[i].second.size();
-        if (tot > (size_t)SCENE_LIMIT) { err = "La escena pesa mas de 6 MB."; return false; }
+        if (tot > (size_t)SCENE_LIMIT) { err = "La escena pesa demasiado para este modo."; return false; }
     }
     files.push_back({"texture/preview.png", prevPng});
     files.push_back({"sce_sys/icon0.png", iconPng});
