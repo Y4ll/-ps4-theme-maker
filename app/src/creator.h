@@ -304,7 +304,7 @@ static void cr_worker() {
     }
     if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
-    if (safeOk) { cr_msg(3, "Listo en /data/pkg: Tema-%s.pkg (128 cuadros, experimental) y Tema-%s.pkg (48 cuadros, seguro). Si el grande da error CE-38196-7 al aplicar, usa el seguro.", base, safeBase); return; }
+    if (safeOk) { char mm[400]; snprintf(mm, sizeof(mm), "Listo en /data/pkg: Tema-%s.pkg (128 cuadros, experimental) y Tema-%s.pkg (48 cuadros, seguro). Si el grande da error CE-38196-7 al aplicar, usa el seguro.", base, safeBase); cr_msg(3, "%s", mm); return; }
     cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);
 }
 
