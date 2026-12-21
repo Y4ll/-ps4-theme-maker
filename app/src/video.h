@@ -22,6 +22,9 @@ struct Mp4 {
     int orient = 1;        // orientacion EXIF equivalente a la rotacion del video
     double sec = 0;
     std::string codec;
+    uint32_t trackId = 0, tsVideo = 0;
+    bool fragmented = false;
+    uint32_t trexDur = 0, trexSize = 0;
 };
 
 static inline uint32_t r32(const uint8_t *p) { return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
@@ -109,7 +112,8 @@ static inline bool mp4_open(FILE *f, Mp4 &m, std::string &err) {
         if (!stbl) continue;
         std::vector<Box> st = boxes(stbl->d, stbl->n);
         const Box *stsd = find(st, "stsd"), *stsz = find(st, "stsz"), *stsc = find(st, "stsc"), *stco = find(st, "stco"), *co64 = find(st, "co64"), *stts = find(st, "stts");
-        if (!stsd || !stsz || !stsc || (!stco && !co64) || stsd->n < 16) continue;
+        if (!stsd || !stsz || stsd->n < 16 || stsz->n < 12) continue;
+        bool hasTab = stsc && (stco || co64);
         // descripcion del codec
         std::vector<Box> ents = boxes(stsd->d + 8, stsd->n - 8);
         if (ents.empty()) continue;
@@ -141,11 +145,13 @@ static inline bool mp4_open(FILE *f, Mp4 &m, std::string &err) {
         }
         // tamanos de muestra
         uint32_t fixed = r32(stsz->d + 4), cnt = r32(stsz->d + 8);
-        if (cnt == 0 || cnt > 20000000u) { err = "El video no tiene cuadros."; return false; }
+        if (cnt > 20000000u) { err = "El video no tiene cuadros."; return false; }
+        if (cnt == 0 || !hasTab) cnt = 0;
         std::vector<uint32_t> sizes(cnt);
         if (fixed) for (uint32_t i = 0; i < cnt; i++) sizes[i] = fixed;
         else { if (stsz->n < 12 + (size_t)cnt * 4) { err = "Indice del video danado."; return false; } for (uint32_t i = 0; i < cnt; i++) sizes[i] = r32(stsz->d + 12 + (size_t)i * 4); }
         // chunks
+        if (cnt > 0) {
         uint32_t nch = r32((stco ? stco : co64)->d + 4);
         const Box *cb = stco ? stco : co64;
         std::vector<uint64_t> chunkOff(nch);
@@ -163,7 +169,10 @@ static inline bool mp4_open(FILE *f, Mp4 &m, std::string &err) {
                 for (uint32_t j = 0; j < per && si < cnt; j++) { Sample s; s.off = off; s.size = sizes[si++]; off += s.size; m.samples.push_back(s); }
             }
         }
-        if (m.samples.size() < 2) { err = "El video tiene menos de 2 cuadros."; return false; }
+        }
+        m.tsVideo = ts;
+        if (m.samples.empty() && cnt == 0) m.fragmented = true;
+        else if (m.samples.size() < 2) { err = "El video tiene menos de 2 cuadros."; return false; }
         // duracion
         double sec = ts ? (double)dur / ts : 0;
         if (sec <= 0 && stts && stts->n >= 8 && ts) {
@@ -175,6 +184,7 @@ static inline bool mp4_open(FILE *f, Mp4 &m, std::string &err) {
         m.sec = sec;
         // rotacion (tkhd)
         const Box *tkhd = find(trak, "tkhd");
+        if (tkhd && tkhd->n >= 24) m.trackId = r32(tkhd->d + (tkhd->d[0] == 1 ? 20 : 12));
         if (tkhd && tkhd->n >= 84) {
             size_t mo = tkhd->d[0] == 1 ? 52 : 40;
             if (tkhd->n >= mo + 36) {
@@ -187,6 +197,71 @@ static inline bool mp4_open(FILE *f, Mp4 &m, std::string &err) {
         found = true;
     }
     if (!found) { if (err.empty()) err = "No encontre video dentro del archivo."; return false; }
+    if (m.fragmented) {
+        const Box *mvex = find(top, "mvex");
+        if (mvex) {
+            std::vector<Box> mv = boxes(mvex->d, mvex->n);
+            for (size_t i = 0; i < mv.size(); i++)
+                if (!strcmp(mv[i].t, "trex") && mv[i].n >= 24 && r32(mv[i].d + 4) == m.trackId) { m.trexDur = r32(mv[i].d + 12); m.trexSize = r32(mv[i].d + 16); }
+        }
+        uint64_t totDur = 0;
+        uint64_t p2 = 0;
+        while (p2 + 8 <= (uint64_t)total) {
+            uint8_t h[16];
+            if (!read_at(f, p2, h, 16 < total - p2 ? 16 : (size_t)(total - p2))) break;
+            uint64_t sz = r32(h);
+            size_t hdr = 8;
+            if (sz == 1) { sz = r64(h + 8); hdr = 16; }
+            else if (sz == 0) sz = total - p2;
+            if (sz < hdr) break;
+            if (!memcmp(h + 4, "moof", 4) && sz - hdr < 64u * 1024u * 1024u && p2 + sz <= (uint64_t)total) {
+                Buf mo((size_t)(sz - hdr));
+                if (!read_at(f, p2 + hdr, mo.data(), mo.size())) break;
+                std::vector<Box> mb = boxes(mo.data(), mo.size());
+                for (size_t bi = 0; bi < mb.size(); bi++) {
+                    if (strcmp(mb[bi].t, "traf")) continue;
+                    std::vector<Box> tb = boxes(mb[bi].d, mb[bi].n);
+                    const Box *tfhd = find(tb, "tfhd");
+                    if (!tfhd || tfhd->n < 8 || r32(tfhd->d + 4) != m.trackId) continue;
+                    uint32_t tf = r32(tfhd->d) & 0xFFFFFF;
+                    size_t q = 8;
+                    uint64_t base = p2;  // por defecto: inicio del moof
+                    if (tf & 1) { if (q + 8 <= tfhd->n) base = r64(tfhd->d + q); q += 8; }
+                    if (tf & 2) q += 4;
+                    uint32_t dDur = m.trexDur, dSize = m.trexSize;
+                    if (tf & 8) { if (q + 4 <= tfhd->n) dDur = r32(tfhd->d + q); q += 4; }
+                    if (tf & 0x10) { if (q + 4 <= tfhd->n) dSize = r32(tfhd->d + q); q += 4; }
+                    uint64_t next = 0;
+                    bool haveNext = false;
+                    for (size_t ri = 0; ri < tb.size(); ri++) {
+                        if (strcmp(tb[ri].t, "trun") || tb[ri].n < 8) continue;
+                        const uint8_t *r = tb[ri].d;
+                        uint32_t rf = r32(r) & 0xFFFFFF, cntR = r32(r + 4);
+                        size_t o = 8;
+                        int64_t dataOff = 0;
+                        if (rf & 1) { if (o + 4 > tb[ri].n) continue; dataOff = (int32_t)r32(r + o); o += 4; }
+                        if (rf & 4) o += 4;
+                        uint64_t cur = (rf & 1) ? base + dataOff : (haveNext ? next : base);
+                        for (uint32_t k = 0; k < cntR; k++) {
+                            uint32_t dur = dDur, size = dSize;
+                            if (rf & 0x100) { if (o + 4 > tb[ri].n) break; dur = r32(r + o); o += 4; }
+                            if (rf & 0x200) { if (o + 4 > tb[ri].n) break; size = r32(r + o); o += 4; }
+                            if (rf & 0x400) o += 4;
+                            if (rf & 0x800) o += 4;
+                            Sample sm; sm.off = cur; sm.size = size;
+                            m.samples.push_back(sm);
+                            cur += size;
+                            totDur += dur;
+                        }
+                        next = cur; haveNext = true;
+                    }
+                }
+            }
+            p2 += sz;
+        }
+        if (m.samples.size() < 2) { err = "El video tiene menos de 2 cuadros."; return false; }
+        if (m.sec <= 0 && m.tsVideo) m.sec = (double)totDur / m.tsVideo;
+    }
     return true;
 }
 

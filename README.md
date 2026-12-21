@@ -55,3 +55,7 @@ Nuevo modo en Crear tema: 128 cuadros de 384x216 (en vez de 48 de 640x360). Mas 
 
 ## v1.11
 Crear tema corre en un hilo con pila de 16 MB, el decodificador de video va en el heap y cualquier error interno se muestra como mensaje en vez de cerrar la app (CE-34878-0).
+
+## v1.12
+- Lee MP4 fragmentados (moof/trun), comunes en videos bajados de internet.
+- Si el video es HEVC (iPhone), la pagina de Safari lo convierte sola a cuadros (la PS4 no decodifica HEVC) y se pulsa CREAR TEMA otra vez.

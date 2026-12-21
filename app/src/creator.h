@@ -394,7 +394,7 @@ static const char CS_PAGE[] =
     "document.getElementById('gv').onclick=function(){if(!f.files.length||f.files[0].type.indexOf('video')!=0){t.innerHTML='<span class=er>Primero elige un video</span>';return}go.disabled=true;vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'})};\n"
     "document.getElementById('gu').onclick=function(){var v=document.getElementById('u').value.trim();var x=new XMLHttpRequest();x.open('PUT','/url?tema='+q());\n"
     "x.onload=function(){t.innerHTML=x.status==200?'<b class=ok>Direccion guardada. En la PS4 pulsa CREAR TEMA.</b>':'<span class=er>'+x.responseText+'</span>'};x.send(v)};\n"
-    "setInterval(function(){fetch('/estado').then(function(r){return r.text()}).then(function(x){st.textContent=x}).catch(function(){})},3000);\n"
+    "setInterval(function(){fetch('/estado').then(function(r){return r.text()}).then(function(x){st.textContent=x;if(x.indexOf('HEVC')>=0&&!window.ah&&f.files.length&&f.files[0].type.indexOf('video')==0){window.ah=1;t.textContent='Video HEVC: convirtiendolo aqui en el iPhone...';go.disabled=true;vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 pulsa CREAR TEMA otra vez.</b>':'<span class=er>'+e+'</span>'})}}).catch(function(){})},3000);\n"
     "</script></body></html>\n";
 
 static void cs_reply(int fd, int code, const char *type, const char *body, size_t blen) {
