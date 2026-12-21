@@ -49,3 +49,6 @@ Sube un video MP4/MOV (H.264) desde el iPhone y la PS4 lo lee con su propio deco
 - No lee HEVC/H.265 (formato por defecto del iPhone): Ajustes > Camara > Formatos > "Mas compatible", o el boton "convertirlo en el iPhone".
 - Son 48 cuadros como maximo: un video largo se ve como pase de diapositivas.
 - Probado en el sandbox contra ffmpeg (identico bit a bit en los videos de prueba); aun sin probar en la PS4.
+
+## v1.10 - modo "Animado MAXIMO"
+Nuevo modo en Crear tema: 128 cuadros de 384x216 (en vez de 48 de 640x360). Mas fluido pero mas borroso. EXPERIMENTAL: otros proyectos dicen que la PS4 solo acepta 48 cuadros (CE-38196-7 al aplicar); eso no esta verificado. Si falla, usa "Animado (48 cuadros)".

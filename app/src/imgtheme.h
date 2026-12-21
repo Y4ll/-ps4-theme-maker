@@ -19,6 +19,7 @@ struct Opts {
     int darken = 0;      // 0-60 %
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
+    int maxFrames = 48, fw = 640, fh = 360;  // modo maximo: 128 cuadros de 384x216
     std::string videoPath;       // si no esta vacio: video MP4/MOV (H.264) que se lee dentro de la PS4
     bool (*cancel)() = NULL;     // devuelve true si el usuario cancelo
 };
@@ -436,7 +437,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     std::vector<Img> frames;
     prog("Leyendo la imagen...");
     if (!op.videoPath.empty()) {  // video MP4/MOV leido dentro de la PS4
-        int want = op.animated ? 48 : 1;
+        int want = op.animated ? op.maxFrames : 1;
         frames.assign(want, Img());
         double vsec = 0;
         std::string e3;
@@ -444,7 +445,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
             if (k < 0 || k >= want) return;
             if (k == 0) art = c;
             if (op.animated) {
-                Img f = cover(c, 640, 360);
+                Img f = cover(c, op.fw, op.fh);
                 adjust(f, op.darken, op.blur);
                 frames[k] = f;
             }
@@ -462,11 +463,11 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
             if (!imgdec::decode_any((*frameFiles)[0].data(), (*frameFiles)[0].size(), art, err)) return false;
         } else {
             if (frameFiles->size() < 2) { err = "El video dio un solo cuadro."; return false; }
-            for (size_t i = 0; i < frameFiles->size() && i < 48; i++) {
+            for (size_t i = 0; i < frameFiles->size() && (int)i < op.maxFrames; i++) {
                 Img c;
                 if (!imgdec::decode_any((*frameFiles)[i].data(), (*frameFiles)[i].size(), c, err)) return false;
                 if (i == 0) art = c;
-                Img f = cover(c, 640, 360);
+                Img f = cover(c, op.fw, op.fh);
                 adjust(f, op.darken, op.blur);
                 frames.push_back(f);
                 char m[80];
@@ -481,9 +482,9 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
             return false;
         }
         if (gi.frames < 2) { err = "Ese GIF solo tiene 1 cuadro. Usa un GIF con movimiento."; return false; }
-        const int FW = 640, FH = 360;
+        const int FW = op.fw, FH = op.fh;
         int maxF = (SCENE_LIMIT - 8192) / ((FW / 4) * (FH / 4) * 8 + 128);
-        if (maxF > 48) maxF = 48;
+        if (maxF > op.maxFrames) maxF = op.maxFrames;
         int n = gi.frames < maxF ? gi.frames : maxF;
         double gifSec = gi.durCs / 100.0 * (double)n / gi.frames;
         std::vector<char> pick(gi.frames, 0);
