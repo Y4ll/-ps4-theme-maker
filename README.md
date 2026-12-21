@@ -52,3 +52,6 @@ Sube un video MP4/MOV (H.264) desde el iPhone y la PS4 lo lee con su propio deco
 
 ## v1.10 - modo "Animado MAXIMO"
 Nuevo modo en Crear tema: 128 cuadros de 384x216 (en vez de 48 de 640x360). Mas fluido pero mas borroso. EXPERIMENTAL: otros proyectos dicen que la PS4 solo acepta 48 cuadros (CE-38196-7 al aplicar); eso no esta verificado. Si falla, usa "Animado (48 cuadros)".
+
+## v1.11
+Crear tema corre en un hilo con pila de 16 MB, el decodificador de video va en el heap y cualquier error interno se muestra como mensaje en vez de cerrar la app (CE-34878-0).

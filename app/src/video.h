@@ -3,6 +3,7 @@
 #pragma once
 #include <stdio.h>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 #include "imgdec.h"
@@ -271,7 +272,8 @@ static inline bool grab(const std::string &path, int n, const std::function<void
     std::vector<int> rank;  // por indice de imagen (orden de decodificacion) -> puesto en reproduccion
     std::vector<size_t> picSample;  // imagen -> muestra
     {
-        h264::Decoder d;
+        std::unique_ptr<h264::Decoder> dp(new h264::Decoder());
+        h264::Decoder &d = *dp;
         d.scan_only = true;
         if (!feedParams(d)) { err = d.err.empty() ? "Video H.264 no soportado." : d.err; return false; }
         std::vector<NalRef> nals;
@@ -309,7 +311,8 @@ static inline bool grab(const std::string &path, int n, const std::function<void
     for (size_t i = 0; i < np; i++) if (wantPic[i]) wantSample[picSample[i]] = 1;
 
     // ---- pasada 2: decodificar
-    h264::Decoder d;
+    std::unique_ptr<h264::Decoder> dp2(new h264::Decoder());
+    h264::Decoder &d = *dp2;
     std::string cbErr;
     bool stop = false;
     std::vector<int> fedPics;  // imagen real -> indice de imagen (orden de decodificacion)

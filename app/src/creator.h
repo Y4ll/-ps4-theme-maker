@@ -12,6 +12,7 @@
 #include <atomic>
 #include <mutex>
 #include <thread>
+#include <pthread.h>
 #include <time.h>
 #include "imgtheme.h"
 
@@ -310,7 +311,16 @@ static void cr_begin() {
     g_crReady = 0;
     cr_msg(1, "Preparando...");
     try {
-        std::thread(cr_worker).detach();
+        pthread_attr_t at;
+        pthread_attr_init(&at);
+        pthread_attr_setstacksize(&at, 16 * 1024 * 1024);  // el decodificador de video necesita pila grande
+        pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+        pthread_t th;
+        if (pthread_create(&th, &at, [](void *) -> void * {
+                try { cr_worker(); } catch (const std::exception &e) { cr_msg(4, "Error interno: %s", e.what()); } catch (...) { cr_msg(4, "Error interno al crear el tema."); }
+                return NULL;
+            }, NULL) != 0) cr_msg(4, "No se pudo iniciar la creacion.");
+        pthread_attr_destroy(&at);
     } catch (...) { cr_msg(4, "No se pudo iniciar la creacion."); }
 }
 
