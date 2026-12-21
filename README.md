@@ -67,3 +67,6 @@ Crear tema corre en un hilo con pila de 16 MB, el decodificador de video va en e
 
 ## v1.14 - Animado GRANDE
 Un solo modo para calidad + fluidez: 128 cuadros de 640x360 (14.7 MB). Se apoya en la guia vieja de ConsoleMods (16 MB de cuadros, 34 cuadros 1280x720 = 15.6 MB), pero otros proyectos dicen que el limite real es 6 MiB (error CE-38196-7 al aplicar). Experimental: depende de tu PS4 (firmware 13.52). Si falla, usa "Animado (48 cuadros, seguro)". Se quitan los modos MAXIMO 384x216 y CALIDAD 960x540.
+
+## v1.15 - un solo modo animado
+Crear tema tiene solo Normal y Animado. Animado = 128 cuadros de 640x360 (hasta 16 MB) y siempre a la velocidad original del video/GIF. Ademas crea una copia segura `Tema-...-seguro.pkg` (48 cuadros, 6 MB) por si la PS4 rechaza la escena grande (CE-38196-7).

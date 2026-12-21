@@ -29,7 +29,7 @@
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
 static CrOpts g_cr = {0, 4, 0, 0, 0};
-static const char *CR_MODE[3] = {"Normal", "Animado (48 cuadros, seguro)", "Animado GRANDE (128 cuadros, experimental)"};
+static const char *CR_MODE[2] = {"Normal", "Animado (mejor calidad, velocidad del video)"};
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
 static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
@@ -265,16 +265,16 @@ static void cr_worker() {
     if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
     ithm::Opts op;
     op.animated = J.o.mode >= 1;
-    if (J.o.mode == 2) { op.maxFrames = 128; op.fw = 640; op.fh = 360; op.sceneLimit = 16 * 1024 * 1024; }  // 128 x 640x360 = 14.7 MB
-    op.speed = atof(CR_SPEED_V[J.o.speed]);
-    if (J.o.speed == 4) op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // dura lo mismo que el video/GIF
+    bool big = op.animated && fn == 0;  // cuadros ya hechos por el iPhone (max 48): no hace falta el modo grande
+    if (big) { op.maxFrames = 128; op.fw = 640; op.fh = 360; op.sceneLimit = 16 * 1024 * 1024; }  // 128 x 640x360 = 14.7 MB
+    op.speed = 0.1;
+    op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // siempre dura lo mismo que el video/GIF
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];
     op.accent = J.o.accent;
     if (videoPath[0]) {
         op.videoPath = videoPath;
         op.cancel = []() { return g_crCancel.load() != 0; };
-        if (J.o.speed == 4) op.realSec = -1;
     }
     char base[80];
     {
@@ -288,8 +288,23 @@ static void cr_worker() {
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
     bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
+    bool safeOk = false;
+    char safeBase[100] = "";
+    if (ok && big) {  // copia "segura" (48 cuadros, 6 MB) por si la PS4 no acepta la escena grande (CE-38196-7)
+        ithm::Opts op2 = op;
+        op2.maxFrames = 48; op2.sceneLimit = 6 * 1024 * 1024;
+        snprintf(safeBase, sizeof(safeBase), "%s-seguro", base);
+        char out2[320];
+        snprintf(out2, sizeof(out2), "%s/Tema-%s.pkg", PKG_DIR, safeBase);
+        std::string e3;
+        char nm2[120];
+        snprintf(nm2, sizeof(nm2), "%s seguro", J.name);
+        cr_msg(1, "Haciendo tambien la copia segura...");
+        safeOk = ithm::make_theme(data, nm2, op2, out2, [](const char *m) { cr_msg(1, "%s", m); }, e3, NULL, NULL);
+    }
     if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
+    if (safeOk) { cr_msg(3, "Listo en /data/pkg: Tema-%s.pkg (128 cuadros, experimental) y Tema-%s.pkg (48 cuadros, seguro). Si el grande da error CE-38196-7 al aplicar, usa el seguro.", base, safeBase); return; }
     cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);
 }
 
