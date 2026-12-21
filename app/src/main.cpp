@@ -739,7 +739,7 @@ static void input_create(uint32_t p) {
     int d = (p & BTN_RIGHT) ? 1 : (p & BTN_LEFT) ? -1 : 0;
     if (d) {
         switch (g_sel) {
-            case 0: g_cr.mode = clampi(g_cr.mode + d, 0, 2); break;
+            case 0: g_cr.mode = clampi(g_cr.mode + d, 0, 3); break;
             case 1: g_cr.speed = clampi(g_cr.speed + d, 0, 4); break;
             case 2: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
             case 3: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
@@ -757,7 +757,7 @@ static void input_create(uint32_t p) {
         if (g_sel == 5) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
         else if (g_sel == 6) cr_begin();
         else if (g_sel < 5) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
-            case 0: g_cr.mode = (g_cr.mode + dd) % 3; break;
+            case 0: g_cr.mode = (g_cr.mode + dd) % 4; break;
             case 1: g_cr.speed = (g_cr.speed + dd) % 5; break;
             case 2: g_cr.darken = (g_cr.darken + dd) % 4; break;
             case 3: g_cr.blur = (g_cr.blur + dd) % 4; break;

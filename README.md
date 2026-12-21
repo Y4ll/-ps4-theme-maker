@@ -59,3 +59,8 @@ Crear tema corre en un hilo con pila de 16 MB, el decodificador de video va en e
 ## v1.12
 - Lee MP4 fragmentados (moof/trun), comunes en videos bajados de internet.
 - Si el video es HEVC (iPhone), la pagina de Safari lo convierte sola a cuadros (la PS4 no decodifica HEVC) y se pulsa CREAR TEMA otra vez.
+
+## v1.13 - calidad
+- Compresor DXT1 mejorado (eje principal + minimos cuadrados): +1.6 dB de calidad en la misma escena.
+- Nuevo modo "Animado CALIDAD": 24 cuadros de 960x540 (casi el limite de 6 MB). Experimental: no se sabe si la PS4 acepta 960x540.
+- Calidad nativa 1280x720 = solo 13 cuadros por escena (460 KB cada uno), por el limite de tamano.

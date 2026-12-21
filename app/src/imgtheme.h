@@ -6,6 +6,7 @@
 #include <time.h>
 #include <functional>
 #include "imgdec.h"
+#include <math.h>
 #include "pkgbuild.h"
 #include "video.h"
 
@@ -277,6 +278,7 @@ static inline void un565(int v, int *c) {
     c[1] = (g << 2) | (g >> 4);
     c[2] = (b << 3) | (b >> 2);
 }
+#include "dxt1q.h"
 static inline Bytes dds_encode(const Img &im) {  // w y h multiplos de 4
     int W = im.w, H = im.h;
     Bytes o(128 + (size_t)(W / 4) * (H / 4) * 8, 0);
@@ -294,33 +296,11 @@ static inline Bytes dds_encode(const Img &im) {  // w y h multiplos de 4
     size_t pos = 128;
     for (int by = 0; by < H; by += 4)
         for (int bx = 0; bx < W; bx += 4) {
-            int mn[3] = {255, 255, 255}, mx[3] = {0, 0, 0};
             const uint8_t *px[16];
-            for (int k = 0; k < 16; k++) {
-                px[k] = &im.px[((size_t)(by + k / 4) * W + bx + (k & 3)) * 3];
-                for (int c = 0; c < 3; c++) { if (px[k][c] < mn[c]) mn[c] = px[k][c]; if (px[k][c] > mx[c]) mx[c] = px[k][c]; }
-            }
-            int hi = c565(mx[0], mx[1], mx[2]), lo = c565(mn[0], mn[1], mn[2]);
-            int c0 = hi > lo ? hi : lo, c1 = hi > lo ? lo : hi;
-            int p0[3], p1[3], pal[4][3];
-            un565(c0, p0);
-            un565(c1, p1);
-            for (int c = 0; c < 3; c++) {
-                pal[0][c] = p0[c];
-                pal[1][c] = p1[c];
-                pal[2][c] = (2 * p0[c] + p1[c]) / 3;
-                pal[3][c] = (p0[c] + 2 * p1[c]) / 3;
-            }
-            uint32_t bits = 0;
-            for (int k = 0; k < 16; k++) {
-                int best = 0, bd = 1 << 30;
-                for (int q = 0; q < 4; q++) {
-                    int dd = 0;
-                    for (int c = 0; c < 3; c++) { int e = px[k][c] - pal[q][c]; dd += e * e; }
-                    if (dd < bd) { bd = dd; best = q; }
-                }
-                bits |= (uint32_t)best << (2 * k);
-            }
+            for (int k = 0; k < 16; k++) px[k] = &im.px[((size_t)(by + k / 4) * W + bx + (k & 3)) * 3];
+            int c0, c1;
+            uint32_t bits;
+            dxt1_block(px, c0, c1, bits);
             o[pos] = (uint8_t)c0; o[pos + 1] = (uint8_t)(c0 >> 8);
             o[pos + 2] = (uint8_t)c1; o[pos + 3] = (uint8_t)(c1 >> 8);
             o[pos + 4] = (uint8_t)bits; o[pos + 5] = (uint8_t)(bits >> 8); o[pos + 6] = (uint8_t)(bits >> 16); o[pos + 7] = (uint8_t)(bits >> 24);
