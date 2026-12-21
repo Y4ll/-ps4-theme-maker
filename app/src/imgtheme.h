@@ -7,6 +7,7 @@
 #include <functional>
 #include "imgdec.h"
 #include "pkgbuild.h"
+#include "video.h"
 
 namespace ithm {
 using imgdec::Img;
@@ -18,6 +19,8 @@ struct Opts {
     int darken = 0;      // 0-60 %
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
+    std::string videoPath;       // si no esta vacio: video MP4/MOV (H.264) que se lee dentro de la PS4
+    bool (*cancel)() = NULL;     // devuelve true si el usuario cancelo
 };
 
 // ---------------------------------------------------------------- remuestreo
@@ -432,7 +435,29 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     Img art;
     std::vector<Img> frames;
     prog("Leyendo la imagen...");
-    if (frameFiles && !frameFiles->empty()) {  // cuadros de un video (los saca el iPhone) como JPG
+    if (!op.videoPath.empty()) {  // video MP4/MOV leido dentro de la PS4
+        int want = op.animated ? 48 : 1;
+        frames.assign(want, Img());
+        double vsec = 0;
+        std::string e3;
+        bool okv = vid::grab(op.videoPath, want, [&](int k, Img &c) {
+            if (k < 0 || k >= want) return;
+            if (k == 0) art = c;
+            if (op.animated) {
+                Img f = cover(c, 640, 360);
+                adjust(f, op.darken, op.blur);
+                frames[k] = f;
+            }
+        }, &vsec, [&](int pct, const char *msg) {
+            char m[80];
+            snprintf(m, sizeof(m), "%s %d%%", msg, pct);
+            prog(m);
+            return !(op.cancel && op.cancel());
+        }, e3);
+        if (!okv) { err = e3.empty() ? "No pude leer el video." : e3; return false; }
+        if (!op.animated) frames.clear();
+        else if (op.realSec < 0) { const_cast<Opts &>(op).realSec = vsec > 0.5 ? vsec : 5; }
+    } else if (frameFiles && !frameFiles->empty()) {  // cuadros de un video (los saca el iPhone) como JPG
         if (!op.animated) {
             if (!imgdec::decode_any((*frameFiles)[0].data(), (*frameFiles)[0].size(), art, err)) return false;
         } else {
@@ -452,7 +477,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     } else if (op.animated) {
         imgdec::GifInfo gi;
         if (!(file.size() > 6 && !memcmp(file.data(), "GIF8", 4)) || !imgdec::gif_info(file.data(), file.size(), gi)) {
-            err = "Para un tema animado hace falta un GIF (la PS4 no puede leer videos).";
+            err = "Para un tema animado hace falta un GIF o un video MP4/MOV.";
             return false;
         }
         if (gi.frames < 2) { err = "Ese GIF solo tiene 1 cuadro. Usa un GIF con movimiento."; return false; }

@@ -21,6 +21,7 @@
 #pragma weak accept
 
 #define CR_PORT_FIRST 8080
+#define CR_MAX_VIDEO (1500L * 1024L * 1024L)  // videos: se guardan en disco y se leen ahi
 #define CR_MAX_FILE (25L * 1024L * 1024L)   // GitHub (API de contenidos) + RAM de la PS4
 #define CR_WAIT_MS (20L * 60L * 1000L)      // cuanto espera a que GitHub termine el tema
 
@@ -110,6 +111,10 @@ static bool cr_ext_is(const char *name, const char *const *list, int n) {
 static bool cr_is_image_or_video(const char *name) {
     static const char *ok[] = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".mp4", ".mov", ".webm", ".m4v"};
     return cr_ext_is(name, ok, 9);
+}
+static bool cr_is_video(const char *name) {
+    static const char *ok[] = {".mp4", ".mov", ".m4v"};
+    return cr_ext_is(name, ok, 3);
 }
 static bool cr_is_animated_src(const char *name) {
     static const char *ok[] = {".gif", ".mp4", ".mov", ".webm", ".m4v"};
@@ -216,6 +221,7 @@ static void cr_worker() {
     Bytes data;
     std::vector<Bytes> frames;
     int fn = 0, fi = 0, durMs = 0;
+    char videoPath[460] = "";
     if (J.file[0] && sscanf(J.file, "frame_%d_%d_%d.jpg", &fi, &fn, &durMs) == 3 && fn >= 1 && fn <= 48) {  // video convertido por el iPhone
         for (int i = 0; i < fn; i++) {
             char lp[400];
@@ -231,6 +237,8 @@ static void cr_worker() {
             frames.push_back(b);
         }
         data = frames[0];
+    } else if (J.file[0] && cr_is_video(J.file)) {  // video: se lee directo del disco
+        snprintf(videoPath, sizeof(videoPath), "%s/inputs/%s", plat_data_dir(), J.file);
     } else if (J.file[0]) {
         char lp[400];
         snprintf(lp, sizeof(lp), "%s/inputs/%s", plat_data_dir(), J.file);
@@ -261,6 +269,11 @@ static void cr_worker() {
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];
     op.accent = J.o.accent;
+    if (videoPath[0]) {
+        op.videoPath = videoPath;
+        op.cancel = []() { return g_crCancel.load() != 0; };
+        if (J.o.speed == 4) op.realSec = -1;
+    }
     char base[80];
     {
         size_t k = 0;
@@ -273,6 +286,7 @@ static void cr_worker() {
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
     bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
+    if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
     cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);
 }
@@ -334,10 +348,11 @@ static const char CS_PAGE[] =
     ".bar{height:8px;background:#2a2d38;border-radius:4px;margin-top:6px}.bar i{display:block;height:8px;background:#d4af37;border-radius:4px;width:0}\n"
     ".ok{color:#5ad28c}.er{color:#ff6b6b}summary{color:#d4af37;font-weight:700;margin:14px 0}\n"
     "</style></head><body>\n"
-    "<h1>Theme Studio</h1><p>Elige la foto, el GIF o el video del tema y sube el archivo a la PS4. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
+    "<h1>Theme Studio</h1><p>Elige la foto, el GIF o el video (MP4/MOV, cualquier duracion) y sube el archivo a la PS4: ella lo lee y crea el tema. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
     "<input id=nm type=text maxlength=40 placeholder='Nombre del tema' autocapitalize=words>\n"
     "<label class=b for=f>1. Elegir foto, GIF o video</label><input id=f type=file accept='image/*,video/*'>\n"
     "<div id=l></div><button id=go disabled>2. Subir a la PS4</button>\n"
+    "<button class=s id=gv type=button>Si un video falla: convertirlo en el iPhone (usa 20 s)</button>\n"
     "<details><summary>O pega la direccion (URL https) de una imagen</summary>\n"
     "<input id=u type=text placeholder='https://...' autocapitalize=off autocorrect=off><button class=s id=gu type=button>Usar esta direccion</button></details>\n"
     "<p id=t></p><p id=st class=ok></p>\n"
@@ -359,12 +374,13 @@ static const char CS_PAGE[] =
     "x.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=(100*e.loaded/e.total)+'%'};\n"
     "x.onload=function(){if(x.status==200){bar.style.width='100%';t.innerHTML='<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>'}else{t.innerHTML='<span class=er>'+x.responseText+'</span>'}go.disabled=false};\n"
     "x.onerror=function(){t.innerHTML='<span class=er>Error de red</span>';go.disabled=false};x.send(blob)}\n"
-    "go.onclick=function(){go.disabled=true;t.textContent='';var ty=f.files[0].type,nmf=f.files[0].name;if(ty.indexOf('image')==0&&!/^image\\/(jpeg|png|gif)$/.test(ty)){t.textContent='Convirtiendo la foto a JPG...';conv(f.files[0],function(b){if(!b){go.disabled=false;t.innerHTML='<span class=er>No pude leer esa foto</span>';return}sendf(b,nmf.replace(/\\.[^.]*$/,'')+'.jpg')});return}if(f.files[0].type.indexOf('video')==0){vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'});return}\n"
+    "go.onclick=function(){go.disabled=true;t.textContent='';var ty=f.files[0].type,nmf=f.files[0].name;if(ty.indexOf('image')==0&&!/^image\\/(jpeg|png|gif)$/.test(ty)){t.textContent='Convirtiendo la foto a JPG...';conv(f.files[0],function(b){if(!b){go.disabled=false;t.innerHTML='<span class=er>No pude leer esa foto</span>';return}sendf(b,nmf.replace(/\\.[^.]*$/,'')+'.jpg')});return}if(f.files[0].type.indexOf('video')==0&&!/\\.(mp4|mov|m4v)$/i.test(nmf)){vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'});return}\n"
     "var d=l.children[0],bar=d.querySelector('i'),x=new XMLHttpRequest();\n"
     "x.open('PUT','/up?name='+encodeURIComponent(f.files[0].name)+'&tema='+q());\n"
     "x.upload.onprogress=function(e){if(e.lengthComputable)bar.style.width=(100*e.loaded/e.total)+'%'};\n"
     "x.onload=function(){if(x.status==200){bar.style.width='100%';t.innerHTML='<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>'}else{t.innerHTML='<span class=er>'+x.responseText+'</span>'}go.disabled=false};\n"
     "x.onerror=function(){t.innerHTML='<span class=er>Error de red</span>';go.disabled=false};x.send(f.files[0])};\n"
+    "document.getElementById('gv').onclick=function(){if(!f.files.length||f.files[0].type.indexOf('video')!=0){t.innerHTML='<span class=er>Primero elige un video</span>';return}go.disabled=true;vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'})};\n"
     "document.getElementById('gu').onclick=function(){var v=document.getElementById('u').value.trim();var x=new XMLHttpRequest();x.open('PUT','/url?tema='+q());\n"
     "x.onload=function(){t.innerHTML=x.status==200?'<b class=ok>Direccion guardada. En la PS4 pulsa CREAR TEMA.</b>':'<span class=er>'+x.responseText+'</span>'};x.send(v)};\n"
     "setInterval(function(){fetch('/estado').then(function(r){return r.text()}).then(function(x){st.textContent=x}).catch(function(){})},3000);\n"
@@ -496,9 +512,9 @@ static void cs_client(int fd) {
         if (!cr_is_image_or_video(name)) {
             cs_reply(fd, 400, "text/plain", "Usa jpg, png, webp, gif o mp4/mov", 33);
             cr_msg(-1, "Rechazado (tipo no permitido): %.100s", name);
-        } else if (clen <= 0 || clen > CR_MAX_FILE) {
-            cs_reply(fd, 400, "text/plain", "El archivo debe pesar menos de 25 MB", 37);
-            cr_msg(-1, "%s", "Rechazado: el archivo pesa mas de 25 MB.");
+        } else if (clen <= 0 || clen > (cr_is_video(name) ? CR_MAX_VIDEO : CR_MAX_FILE)) {
+            cs_reply(fd, 400, "text/plain", "Archivo demasiado grande (fotos 25 MB, videos 1.5 GB)", 52);
+            cr_msg(-1, "%s", "Rechazado: el archivo es demasiado grande.");
         } else {
             char dir[300], part[460], fin[460];
             snprintf(dir, sizeof(dir), "%s/inputs", plat_data_dir());

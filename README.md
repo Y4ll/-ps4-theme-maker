@@ -43,3 +43,9 @@ El workflow tambien se puede lanzar a mano (Actions > Build PS4 theme) con los m
 y construye el .pkg firmado en `/data/pkg` (codigo: `app/src/imgdec.h`, `imgtheme.h`, `pkgbuild.h`). Se instala con Package Installer y se aplica a mano
 en Ajustes > Temas > Personalizado. Animado: GIF o video (maximo 48 cuadros, 6 MB de escena). Velocidad "60 fps" = 0.0167 s por cuadro (con 48 cuadros el bucle dura 0.8 s).
 Fotos HEIC/WebP: el iPhone las convierte a JPG antes de subirlas. Video: el iPhone (Safari) saca 48 cuadros del video (max 10 s) y los sube como JPG; la PS4 arma el tema. No soporta JPG progresivo ni WebP.
+
+## v1.09 - videos leidos dentro de la PS4
+Sube un video MP4/MOV (H.264) desde el iPhone y la PS4 lo lee con su propio decodificador (`app/src/h264.h`, `video.h`): saca 48 cuadros repartidos por todo el video (cualquier duracion) y arma el tema animado. Con "Como el original" el tema dura lo mismo que el video.
+- No lee HEVC/H.265 (formato por defecto del iPhone): Ajustes > Camara > Formatos > "Mas compatible", o el boton "convertirlo en el iPhone".
+- Son 48 cuadros como maximo: un video largo se ve como pase de diapositivas.
+- Probado en el sandbox contra ffmpeg (identico bit a bit en los videos de prueba); aun sin probar en la PS4.
