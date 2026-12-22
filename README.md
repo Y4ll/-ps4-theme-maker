@@ -70,3 +70,6 @@ Un solo modo para calidad + fluidez: 128 cuadros de 640x360 (14.7 MB). Se apoya 
 
 ## v1.15 - un solo modo animado
 Crear tema tiene solo Normal y Animado. Animado = 128 cuadros de 640x360 (hasta 16 MB) y siempre a la velocidad original del video/GIF. Ademas crea una copia segura `Tema-...-seguro.pkg` (48 cuadros, 6 MB) por si la PS4 rechaza la escena grande (CE-38196-7).
+
+## v1.16 - prueba de limites
+Modo "PRUEBA DE LIMITES": crea 6 temas del mismo video (P1 48 cuadros 640x360, P2 24 cuadros 960x540, P3 96 cuadros, P4 128 cuadros, P5 240 cuadros 480x272 = velocidad completa, P6 34 cuadros 1280x720) para averiguar que acepta la PS4 (CE-38196-7 = demasiado grande).

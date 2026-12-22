@@ -29,7 +29,7 @@
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
 static CrOpts g_cr = {0, 4, 0, 0, 0};
-static const char *CR_MODE[2] = {"Normal", "Animado (mejor calidad, velocidad del video)"};
+static const char *CR_MODE[3] = {"Normal", "Animado (mejor calidad, velocidad del video)", "PRUEBA DE LIMITES (crea 6 temas)"};
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
 static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
@@ -284,6 +284,33 @@ static void cr_worker() {
         if (!k) snprintf(base, sizeof(base), "%s", J.id);
     }
     mkdir_p(PKG_DIR);
+    if (J.o.mode == 2) {  // prueba de limites: varios temas del mismo video con distinto tamano
+        struct PC { const char *tag; int frames, w, h; };
+        static const PC pcs[6] = {{"P1-48cuadros-640", 48, 640, 360}, {"P2-24cuadros-960", 24, 960, 540}, {"P3-96cuadros-640", 96, 640, 360},
+                                  {"P4-128cuadros-640", 128, 640, 360}, {"P5-240cuadros-480", 240, 480, 272}, {"P6-34cuadros-1280", 34, 1280, 720}};
+        std::string list;
+        int made = 0;
+        for (int pi = 0; pi < 6; pi++) {
+            if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
+            ithm::Opts o2 = op;
+            o2.animated = true;
+            o2.maxFrames = pcs[pi].frames; o2.fw = pcs[pi].w; o2.fh = pcs[pi].h;
+            o2.sceneLimit = 40 * 1024 * 1024;
+            o2.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;
+            char o3[320], nm3[120];
+            snprintf(o3, sizeof(o3), "%s/Tema-%s-%s.pkg", PKG_DIR, base, pcs[pi].tag);
+            snprintf(nm3, sizeof(nm3), "%s %s", J.name, pcs[pi].tag);
+            std::string e4;
+            { char pm[40]; snprintf(pm, sizeof(pm), "Prueba %d de 6...", pi + 1); cr_msg(1, "%s", pm); }
+            if (ithm::make_theme(data, nm3, o2, o3, [](const char *m) { cr_msg(1, "%s", m); }, e4, NULL, frames.empty() ? NULL : &frames)) { made++; list += std::string(list.empty() ? "" : ", ") + pcs[pi].tag; }
+            else if (pi == 0) { cr_msg(4, "%s", e4.c_str()); return; }
+        }
+        if (videoPath[0] && made) remove(videoPath);
+        char mm[500];
+        snprintf(mm, sizeof(mm), "Listo: %d temas de prueba en /data/pkg (Tema-%s-P1 a P6). Instala y aplica cada uno y dime cuales dan error CE-38196-7.", made, base);
+        cr_msg(3, "%s", mm);
+        return;
+    }
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
