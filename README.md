@@ -73,3 +73,6 @@ Crear tema tiene solo Normal y Animado. Animado = 128 cuadros de 640x360 (hasta 
 
 ## v1.16 - prueba de limites
 Modo "PRUEBA DE LIMITES": crea 6 temas del mismo video (P1 48 cuadros 640x360, P2 24 cuadros 960x540, P3 96 cuadros, P4 128 cuadros, P5 240 cuadros 480x272 = velocidad completa, P6 34 cuadros 1280x720) para averiguar que acepta la PS4 (CE-38196-7 = demasiado grande).
+
+## v1.17 - limites reales
+Segun las medidas hechas en consolas reales por otros proyectos (PS4-Ultimate-Theme-Creator, PS4ThemeTools): maximo 6 MiB de .dds Y maximo 48 cuadros (54 falla con CE-38196-7; 16 MB es falso). Por eso se quita el modo de 128 cuadros / 16 MB. Animado = 48 cuadros de 640x360 a la velocidad del video. PRUEBA DE LIMITES crea 5 temas (48, 53, 64, 96, 128 cuadros, todos < 6 MiB) para ver si el tope de cuadros se puede subir bajando la resolucion.
