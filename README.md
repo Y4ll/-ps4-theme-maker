@@ -76,3 +76,6 @@ Modo "PRUEBA DE LIMITES": crea 6 temas del mismo video (P1 48 cuadros 640x360, P
 
 ## v1.17 - limites reales
 Segun las medidas hechas en consolas reales por otros proyectos (PS4-Ultimate-Theme-Creator, PS4ThemeTools): maximo 6 MiB de .dds Y maximo 48 cuadros (54 falla con CE-38196-7; 16 MB es falso). Por eso se quita el modo de 128 cuadros / 16 MB. Animado = 48 cuadros de 640x360 a la velocidad del video. PRUEBA DE LIMITES crea 5 temas (48, 53, 64, 96, 128 cuadros, todos < 6 MiB) para ver si el tope de cuadros se puede subir bajando la resolucion.
+
+## v1.18 - duracion del tramo
+El tema tiene como maximo 48 cuadros, asi que un video largo se veia a tirones (10 s = 5 cuadros/s). Nueva opcion "Duracion": usa solo los primeros 2, 3, 4, 6 o 10 s del video (24, 16, 12, 8 o 5 cuadros por segundo) o todo. Por defecto 4 s (12 cuadros/s). Solo para videos MP4/MOV.

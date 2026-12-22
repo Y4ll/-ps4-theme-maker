@@ -21,6 +21,7 @@ struct Opts {
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
     int maxFrames = 48, fw = 640, fh = 360;
+    double maxSec = 0;                 // usar solo los primeros N segundos del video (0 = todo)
     int sceneLimit = 6 * 1024 * 1024;  // modo GRANDE: 16 MB (experimental)
     std::string videoPath;       // si no esta vacio: video MP4/MOV (H.264) que se lee dentro de la PS4
     bool (*cancel)() = NULL;     // devuelve true si el usuario cancelo
@@ -430,7 +431,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
                 adjust(f, op.darken, op.blur);
                 frames[k] = f;
             }
-        }, &vsec, [&](int pct, const char *msg) {
+        }, &vsec, op.maxSec, [&](int pct, const char *msg) {
             char m[80];
             snprintf(m, sizeof(m), "%s %d%%", msg, pct);
             prog(m);

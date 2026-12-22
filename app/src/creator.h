@@ -28,8 +28,9 @@
 
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
-static CrOpts g_cr = {0, 4, 0, 0, 0};
+static CrOpts g_cr = {0, 2, 0, 0, 0};
 static const char *CR_MODE[3] = {"Normal", "Animado (48 cuadros, velocidad del video)", "PRUEBA DE LIMITES (crea 5 temas)"};
+static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
 static const char *CR_DARKEN[4] = {"0%", "15%", "30%", "45%"};
@@ -267,6 +268,7 @@ static void cr_worker() {
     op.animated = J.o.mode >= 1;
     // limites medidos en consolas reales (otras apps): maximo 6 MiB de .dds y maximo 48 cuadros
     op.speed = 0.1;
+    if (J.o.speed >= 0 && J.o.speed < 6) op.maxSec = CR_DUR_V[J.o.speed];
     op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // siempre dura lo mismo que el video/GIF
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];

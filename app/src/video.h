@@ -308,7 +308,7 @@ typedef std::function<bool(int pct, const char *msg)> VProg;  // false = cancela
 
 // Saca n cuadros repartidos por todo el video, en orden de reproduccion.
 // cb(k, imagen_completa_rotada): k=0..n-1. secOut = duracion en segundos.
-static inline bool grab(const std::string &path, int n, const std::function<void(int, imgdec::Img &)> &cb, double *secOut, const VProg &prog, std::string &err) {
+static inline bool grab(const std::string &path, int n, const std::function<void(int, imgdec::Img &)> &cb, double *secOut, double maxSec, const VProg &prog, std::string &err) {
     FILE *f = fopen(path.c_str(), "rb");
     if (!f) { err = "No encuentro el video recibido."; return false; }
     struct Closer { FILE *f; ~Closer() { fclose(f); } } closer{f};
@@ -375,10 +375,16 @@ static inline bool grab(const std::string &path, int n, const std::function<void
         for (size_t i = 0; i < np; i++) rank[ord[i]] = (int)i;
     }
     size_t np = rank.size();
-    if ((int)np < n) n = (int)np;
+    size_t usable = np;  // solo los primeros maxSec segundos
+    if (maxSec > 0 && m.sec > maxSec + 0.05) {
+        usable = (size_t)((double)np * maxSec / m.sec);
+        if (usable < 2) usable = 2;
+        if (secOut) *secOut = maxSec;
+    }
+    if ((int)usable < n) n = (int)usable;
     // cuadros que queremos (por puesto de reproduccion)
     std::vector<int> slotOfRank(np, -1);
-    for (int k = 0; k < n; k++) slotOfRank[(size_t)((long long)k * np / n)] = k;
+    for (int k = 0; k < n; k++) slotOfRank[(size_t)((long long)k * usable / n)] = k;
     std::vector<char> wantPic(np, 0);
     for (size_t i = 0; i < np; i++) wantPic[i] = slotOfRank[rank[i]] >= 0;
     // muestras que hay que decodificar: las que tienen imagenes de referencia o que queremos
