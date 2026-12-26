@@ -91,3 +91,6 @@ Modo con la tecnica de los temas dinamicos de Sony: foto 1920x1080 con zoom y de
 
 ## v1.22 - cuadros mas nitidos
 Realce de bordes en los cuadros del modo animado (si no se pide desenfoque). Mismo peso y mismos cuadros.
+
+## v1.23 - modo nitido
+"Animado NITIDO": 125 cuadros de 672x384 (5 atlas de 5x5, unos 16 MB), hasta 5.2 s. "Animado LARGO": 256 cuadros de 480x272, hasta 10 s (probado en 13.52). Se quita el modo de 64.

@@ -29,7 +29,7 @@
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
 static CrOpts g_cr = {0, 1, 0, 0, 0};
-static const char *CR_MODE[4] = {"Normal", "Foto viva (nitida y fluida)", "Animado (64 cuadros, probado)", "Animado MAXIMO (256 cuadros, sin probar)"};
+static const char *CR_MODE[4] = {"Normal", "Foto viva (nitida y fluida)", "Animado NITIDO (672x384, hasta 5 s)", "Animado LARGO (480x272, hasta 10 s)"};
 static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
@@ -268,9 +268,11 @@ static void cr_worker() {
     op.animated = J.o.mode >= 2;
     op.photo = J.o.mode == 1;
     // 1 atlas = 64 cuadros (probado en 13.52); 4 atlas = 256 cuadros, 16 MB (sin probar)
-    op.maxFrames = J.o.mode == 3 ? 256 : 64;
+    op.maxFrames = J.o.mode == 3 ? 256 : 125;
+    op.cols = J.o.mode == 3 ? 8 : 5;
     op.speed = 0.1;
     if (J.o.speed >= 0 && J.o.speed < 6) op.maxSec = CR_DUR_V[J.o.speed];
+    if (J.o.mode == 2 && (op.maxSec <= 0 || op.maxSec > 5.2)) op.maxSec = 5.2;  // 125 cuadros a 24 por segundo
     op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // siempre dura lo mismo que el video/GIF
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];

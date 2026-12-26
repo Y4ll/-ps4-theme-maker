@@ -21,7 +21,8 @@ struct Opts {
     int darken = 0;      // 0-60 %
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
-    int maxFrames = 64;              // cuadros como maximo, repartidos en atlas de 8x8 celdas de 480x272
+    int maxFrames = 256;             // cuadros como maximo, repartidos en atlas de cols x cols celdas
+    int cols = 8;                    // 8: celdas de 480x272 (64 por atlas); 5: celdas de 672x384 (25 por atlas)
     double maxSec = 0;                 // usar solo los primeros N segundos del video (0 = todo)
     int sceneLimit = 16 * 1024 * 1024;
     std::string videoPath;       // si no esta vacio: video MP4/MOV (H.264) que se lee dentro de la PS4
@@ -333,9 +334,9 @@ static inline void sharpen(Img &im) {
 
 // Mete un cuadro (ya de CW x CH) en la celda k. Se comprime suelto y se copian sus bloques: asi no hace falta
 // guardar en memoria los cuadros sin comprimir.
-static inline void atlas_put(std::vector<Bytes> &at, int k, const Img &f) {
-    const int PER_ = 64, COLS_ = 8, W = 480 * 8, H = 272 * 8;
-    int a = k / PER_, c = k % PER_;
+static inline void atlas_put(std::vector<Bytes> &at, int k, const Img &f, int cols) {
+    const int per = cols * cols, W = f.w * cols, H = f.h * cols;
+    int a = k / per, c = k % per;
     if ((int)at.size() <= a) at.resize(a + 1);
     if (at[a].empty()) {
         Img z; z.w = 4; z.h = 4; z.px.assign(48, 0);
@@ -348,7 +349,7 @@ static inline void atlas_put(std::vector<Bytes> &at, int k, const Img &f) {
     Bytes d = dds_encode(f);
     const size_t row = (size_t)(f.w / 4) * 8, arow = (size_t)(W / 4) * 8;
     for (int by = 0; by < f.h / 4; by++)
-        memcpy(&at[a][128 + ((size_t)(c / COLS_) * (f.h / 4) + by) * arow + (size_t)(c % COLS_) * row], &d[128 + by * row], row);
+        memcpy(&at[a][128 + ((size_t)(c / cols) * (f.h / 4) + by) * arow + (size_t)(c % cols) * row], &d[128 + by * row], row);
 }
 
 // ---------------------------------------------------------------- piezas del tema
@@ -433,12 +434,11 @@ static inline std::string theme_xml(const std::string &label0, int accent, bool 
 }
 
 // Atlas: 64 cuadros por textura; cada paso de la secuencia mueve uv_offset (probado en PS4 13.52 con 1 atlas).
-static const int CW = 480, CH = 272, COLS = 8, PER = COLS * COLS;
-
-static inline std::string index_xml(int total, double wait) {
+static inline std::string index_xml(int total, double wait, int cols) {
     char b[300];
+    const int PER = cols * cols;
     const int atlases = (total + PER - 1) / PER;
-    const double sc = 1.0 / COLS;
+    const double sc = 1.0 / cols;
     std::string s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<raf angle_unit=\"degree\">\n\n\t<system camera_switch_mode=\"vertical\" layer_switch_distance=\"0\"/>\n\n"
                     "\t<camera id=\"camera1\" type=\"perspective\" yfov=\"29\" znear=\"0.1\" zfar=\"300\" position=\"0 0 0\" direction=\"0 0 -1\" up=\"0 1 0\"/>\n"
                     "\t<light id=\"light1\" type=\"ambient\" color=\"1 1 1\"/>\n\n\t<model id=\"plane\" file=\"plane.fbx\"/>\n\n";
@@ -450,7 +450,7 @@ static inline std::string index_xml(int total, double wait) {
         int n = (i + 1) % total, a = i / PER, na = n / PER, k = n % PER;
         snprintf(b, sizeof(b), "\t\t<case wait=\"%.6g\">\n", wait); s += b;
         if (a != na) { snprintf(b, sizeof(b), "\t\t\t<actor id=\"f%02d\" color=\"1 1 1 0\"/>\n", a); s += b; }
-        snprintf(b, sizeof(b), "\t\t\t<actor id=\"f%02d\"%s uv_offset=\"%g %g\"/>\n", na, a != na ? " color=\"1 1 1 1\"" : "", (k % COLS) * sc, (k / COLS) * sc); s += b;
+        snprintf(b, sizeof(b), "\t\t\t<actor id=\"f%02d\"%s uv_offset=\"%g %g\"/>\n", na, a != na ? " color=\"1 1 1 1\"" : "", (k % cols) * sc, (k / cols) * sc); s += b;
         s += "\t\t</case>\n";
     }
     s += "\t</sequence>\n\n</raf>\n";
@@ -539,10 +539,10 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     int nfr = 0;             // cuadros metidos en los atlas
     double useSec = 0;       // segundos que duran esos cuadros
     auto add = [&](int k, const Img &c) {
-        Img f = cover(c, CW, CH);
+        Img f = cover(c, op.cols == 5 ? 672 : 480, op.cols == 5 ? 384 : 272);
         adjust(f, op.darken, op.blur);
         if (op.blur == 0) sharpen(f);
-        atlas_put(atlas, k, f);
+        atlas_put(atlas, k, f, op.cols);
         if (k + 1 > nfr) nfr = k + 1;
     };
     prog("Leyendo la imagen...");
@@ -636,7 +636,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
         char nm[48];
         for (size_t i = 0; i < atlas.size(); i++) { snprintf(nm, sizeof(nm), "scene/background.raf/%02d.dds", (int)i); files.push_back({nm, Bytes()}); files.back().second.swap(atlas[i]); }
         files.push_back({"scene/background.raf/plane.mdx", Bytes(PLANE_MDX, PLANE_MDX + sizeof(PLANE_MDX))});
-        files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml(nfr, useSec / nfr))});
+        files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml(nfr, useSec / nfr, op.cols))});
         size_t tot = 0;
         for (size_t i = 0; i < files.size(); i++) if (files[i].first.compare(0, 21, "scene/background.raf/") == 0) tot += files[i].second.size();
         if (tot > (size_t)op.sceneLimit) { err = "La escena pesa demasiado para este modo."; return false; }
