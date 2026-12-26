@@ -75,5 +75,19 @@
   "summary": "672x384 por cuadro, 124 cuadros a 24 por segundo (sin probar)",
   "url": "temas/UP0000-CUSA50491_00-15A9E2R38QJZCRZ2.pkg",
   "size": 19660800
+ },
+ {
+  "id": "UP0000-CUSA18447_00-MLPSP6KOSM5LC1KZ",
+  "name": "PRUEBA A: Itachi 10 s DDS (32 MB)",
+  "summary": "Video completo, 672x384, 24 por segundo (puede dar error)",
+  "url": "temas/UP0000-CUSA18447_00-MLPSP6KOSM5LC1KZ.pkg",
+  "size": 36044800
+ },
+ {
+  "id": "UP0000-CUSA60010_00-JPGTEST000000001",
+  "name": "PRUEBA B: Itachi 10 s JPG (liviano)",
+  "summary": "Video completo, 672x384, texturas JPG (experimental)",
+  "url": "temas/UP0000-CUSA60010_00-JPGTEST000000001.pkg",
+  "size": 10354688
  }
 ]
