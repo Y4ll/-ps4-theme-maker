@@ -89,5 +89,12 @@
   "summary": "Video completo, 672x384, texturas JPG (experimental)",
   "url": "temas/UP0000-CUSA60010_00-JPGTEST000000001.pkg",
   "size": 10354688
+ },
+ {
+  "id": "UP0000-CUSA50908_00-CQB0YXIPO2FNCQHH",
+  "name": "PRUEBA C: Itachi 960x544 (2.6 s)",
+  "summary": "Cuadros mas grandes, 64 cuadros a 24 por segundo (sin probar)",
+  "url": "temas/UP0000-CUSA50908_00-CQB0YXIPO2FNCQHH.pkg",
+  "size": 20054016
  }
 ]
