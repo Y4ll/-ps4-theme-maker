@@ -29,7 +29,7 @@
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
 static CrOpts g_cr = {0, 1, 0, 0, 0};
-static const char *CR_MODE[4] = {"Normal", "Foto viva (nitida y fluida)", "Animado NITIDO (672x384, hasta 5 s)", "Animado LARGO (480x272, hasta 10 s)"};
+static const char *CR_MODE[2] = {"Normal", "Animado (960x544, ida y vuelta)"};
 static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
@@ -265,14 +265,10 @@ static void cr_worker() {
     }
     if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
     ithm::Opts op;
-    op.animated = J.o.mode >= 2;
-    op.photo = J.o.mode == 1;
-    // 1 atlas = 64 cuadros (probado en 13.52); 4 atlas = 256 cuadros, 16 MB (sin probar)
-    op.maxFrames = J.o.mode == 3 ? 256 : 125;
-    op.cols = J.o.mode == 3 ? 8 : 5;
+    op.animated = J.o.mode == 1;
+    // 64 cuadros de 960x544 (4 atlas, unos 16 MB): 2.7 s del video hacia adelante y de regreso
     op.speed = 0.1;
-    if (J.o.speed >= 0 && J.o.speed < 6) op.maxSec = CR_DUR_V[J.o.speed];
-    if (J.o.mode == 2 && (op.maxSec <= 0 || op.maxSec > 5.2)) op.maxSec = 5.2;  // 125 cuadros a 24 por segundo
+    op.maxSec = 64 / 24.0;
     op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // siempre dura lo mismo que el video/GIF
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];
@@ -292,7 +288,7 @@ static void cr_worker() {
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
-    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() || op.photo ? NULL : &frames);
+    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
     if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
     cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);

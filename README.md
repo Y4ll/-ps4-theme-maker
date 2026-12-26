@@ -97,3 +97,6 @@ Realce de bordes en los cuadros del modo animado (si no se pide desenfoque). Mis
 
 ## v1.24 - icono nuevo
 Icono de la app con la foto elegida.
+
+## v1.25 - un solo modo animado
+960x544, 64 cuadros (2.7 s) que van y regresan. Se quitan "Foto viva", los otros modos animados y la opcion de duracion.
