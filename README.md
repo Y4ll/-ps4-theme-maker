@@ -94,3 +94,6 @@ Realce de bordes en los cuadros del modo animado (si no se pide desenfoque). Mis
 
 ## v1.23 - modo nitido
 "Animado NITIDO": 125 cuadros de 672x384 (5 atlas de 5x5, unos 16 MB), hasta 5.2 s. "Animado LARGO": 256 cuadros de 480x272, hasta 10 s (probado en 13.52). Se quita el modo de 64.
+
+## v1.24 - icono nuevo
+Icono de la app con la foto elegida.
