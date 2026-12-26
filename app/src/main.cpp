@@ -554,7 +554,7 @@ static void draw_create() {
             case 1: snprintf(lb, sizeof(lb), "Oscurecer:  < %s >", CR_DARKEN[g_cr.darken]); break;
             case 2: snprintf(lb, sizeof(lb), "Desenfoque:  < %s >", CR_BLUR[g_cr.blur]); break;
             case 3: snprintf(lb, sizeof(lb), "Color de seleccion:  < %s >", CR_ACCENT[g_cr.accent]); break;
-            case 4: snprintf(lb, sizeof(lb), "Color del menu:  < %s >", CR_MENU[g_cr.menu]); break;
+            case 4: snprintf(lb, sizeof(lb), "Menu:  < %s >", CR_MENU[g_cr.menu]); break;
             case 5: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
             default: snprintf(lb, sizeof(lb), "CREAR TEMA"); break;
         }
@@ -567,7 +567,7 @@ static void draw_create() {
     text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? C_TEXT : C_DIM);
     char nm[60], s[200];
     { std::lock_guard<std::mutex> lk(g_crMx); snprintf(nm, sizeof(nm), "%s", g_crName[0] ? g_crName : "(automatico)"); }
-    snprintf(s, sizeof(s), "Nombre: %s", nm);
+    snprintf(s, sizeof(s), "Nombre: %s   |   Iconos propios: %d", nm, ic_count());
     text(px, py + ph + 24, s, 2, C_TEXT, 58);
     int port = g_csPort.load();
     if (port) snprintf(s, sizeof(s), "iPhone: abre Safari en http://%s:%d", g_csIp, port);

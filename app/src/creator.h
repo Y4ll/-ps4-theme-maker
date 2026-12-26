@@ -3,7 +3,7 @@
 // Flujo:
 //  1) La PS4 abre una pagina web (puerto 8080). Desde el iPhone se sube una foto/GIF/video (o se pega la URL de una imagen).
 //     Tambien se puede elegir un fondo en "Buscar fondos" (Wallhaven): solo se guarda su URL, la PS4 no decodifica imagenes.
-//  2) Con las opciones de la pantalla (modo, velocidad, oscurecer, desenfoque, color) la app sube el archivo a
+//  2) Con las opciones de la pantalla (modo, oscurecer, desenfoque, colores) la app sube el archivo a
 //     inputs/subidas/ del repo y escribe inputs/pedido.json con el token de GitHub guardado en la PS4.
 //  3) Ese push dispara el workflow "Build PS4 theme" (Actions), que crea el .pkg y lo publica en temas/ + temas.json.
 //  4) La app espera a que aparezca el tema en temas.json y lo baja a /data/pkg.
@@ -25,6 +25,60 @@
 #define CR_MAX_VIDEO (1500L * 1024L * 1024L)  // videos: se guardan en disco y se leen ahi
 #define CR_MAX_FILE (25L * 1024L * 1024L)   // GitHub (API de contenidos) + RAM de la PS4
 #define CR_WAIT_MS (20L * 60L * 1000L)      // cuanto espera a que GitHub termine el tema
+
+// iconos propios que se suben desde el iPhone (10 cuadros de contenido y 9 de la barra de arriba)
+static const char *IC_CONTENT[10] = {"browser", "gallery", "library", "folder", "shareplay", "tvvideo", "livefromps", "usbmusic", "disc", "discoverlay"};
+static const char *IC_FUNC[9] = {"notification", "friend", "message", "party", "trophy", "event", "community", "setting", "power"};
+
+// "c_browser" / "f_trophy" / "f_trophy_glow" -> ruta dentro del tema; false si no es un nombre permitido
+static bool ic_path(const char *key, char *out, size_t cap) {
+    char k[60];
+    for (int i = 0; i < 10; i++) { snprintf(k, sizeof(k), "c_%s", IC_CONTENT[i]); if (!strcmp(key, k)) { snprintf(out, cap, "texture/content_icon/%s.png", IC_CONTENT[i]); return true; } }
+    for (int i = 0; i < 9; i++)
+        for (int g = 0; g < 2; g++) {
+            snprintf(k, sizeof(k), "f_%s%s", IC_FUNC[i], g ? "_glow" : "");
+            if (!strcmp(key, k)) { snprintf(out, cap, "texture/function_icon/%s%s.png", IC_FUNC[i], g ? "_glow" : ""); return true; }
+        }
+    return false;
+}
+static std::vector<std::string> ic_keys() {
+    std::vector<std::string> v;
+    for (int i = 0; i < 10; i++) v.push_back(std::string("c_") + IC_CONTENT[i]);
+    for (int i = 0; i < 9; i++) { v.push_back(std::string("f_") + IC_FUNC[i]); v.push_back(std::string("f_") + IC_FUNC[i] + "_glow"); }
+    return v;
+}
+static void ic_file(const char *key, char *out, size_t cap) { snprintf(out, cap, "%s/icons/%s.png", plat_data_dir(), key); }
+static int ic_count() {
+    int n = 0;
+    std::vector<std::string> v = ic_keys();
+    for (size_t i = 0; i < v.size(); i++) {
+        if (v[i].find("_glow") != std::string::npos) continue;
+        char p[400];
+        ic_file(v[i].c_str(), p, sizeof(p));
+        FILE *f = fopen(p, "rb");
+        if (f) { n++; fclose(f); }
+    }
+    return n;
+}
+static void ic_clear() {
+    std::vector<std::string> v = ic_keys();
+    for (size_t i = 0; i < v.size(); i++) { char p[400]; ic_file(v[i].c_str(), p, sizeof(p)); remove(p); }
+}
+static void ic_load(std::vector<std::pair<std::string, std::vector<uint8_t> > > &out) {
+    std::vector<std::string> v = ic_keys();
+    for (size_t i = 0; i < v.size(); i++) {
+        char p[400], path[80];
+        ic_file(v[i].c_str(), p, sizeof(p));
+        FILE *f = fopen(p, "rb");
+        if (!f) continue;
+        std::vector<uint8_t> d;
+        uint8_t b[8192];
+        size_t r;
+        while ((r = fread(b, 1, sizeof(b), f)) > 0 && d.size() < 2000000) d.insert(d.end(), b, b + r);
+        fclose(f);
+        if (ic_path(v[i].c_str(), path, sizeof(path)) && d.size() > 8) out.push_back({path, d});
+    }
+}
 
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent, menu; };
@@ -292,6 +346,7 @@ static void cr_worker() {
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
+    ic_load(op.extra);
     bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
     if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
@@ -359,18 +414,24 @@ static const char CS_PAGE[] =
     "h1{color:#d4af37;margin:.2em 0}p{color:#9a9ca8}\n"
     "label.b,button{display:block;width:100%;box-sizing:border-box;padding:16px;margin:12px 0;border:0;border-radius:12px;font-size:18px;text-align:center;background:#d4af37;color:#141006;font-weight:700}\n"
     "button.s{background:#1e9bff;color:#fff}button[disabled]{opacity:.4}input[type=file]{display:none}\n"
-    "input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:14px;margin:6px 0;border-radius:10px;border:1px solid #3a3f4b;background:#14151c;color:#eee;font-size:16px}\n"
+    "select{width:100%;padding:14px;border-radius:10px;background:#14151c;color:#eee;font-size:16px}input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:14px;margin:6px 0;border-radius:10px;border:1px solid #3a3f4b;background:#14151c;color:#eee;font-size:16px}\n"
     ".f{background:#14151c;border-radius:10px;padding:10px 12px;margin:8px 0;word-break:break-all}\n"
     ".bar{height:8px;background:#2a2d38;border-radius:4px;margin-top:6px}.bar i{display:block;height:8px;background:#d4af37;border-radius:4px;width:0}\n"
     ".ok{color:#5ad28c}.er{color:#ff6b6b}summary{color:#d4af37;font-weight:700;margin:14px 0}\n"
     "</style></head><body>\n"
-    "<h1>Theme Studio</h1><p>Elige la foto, el GIF o el video (MP4/MOV, cualquier duracion) y sube el archivo a la PS4: ella lo lee y crea el tema. Las opciones (modo, velocidad, oscurecer, desenfoque, color) se cambian en la pantalla de la PS4.</p>\n"
+    "<h1>Theme Studio</h1><p>Elige la foto, el GIF o el video (MP4/MOV, cualquier duracion) y sube el archivo a la PS4: ella lo lee y crea el tema. Las opciones (modo, oscurecer, desenfoque, colores) se cambian en la pantalla de la PS4.</p>\n"
     "<input id=nm type=text maxlength=40 placeholder='Nombre del tema' autocapitalize=words>\n"
     "<label class=b for=f>1. Elegir foto, GIF o video</label><input id=f type=file accept='image/*,video/*'>\n"
     "<div id=l></div><button id=go disabled>2. Subir a la PS4</button>\n"
     "<button class=s id=gv type=button>Si un video falla: convertirlo en el iPhone (usa 10 s)</button>\n"
     "<details><summary>O pega la direccion (URL https) de una imagen</summary>\n"
     "<input id=u type=text placeholder='https://...' autocapitalize=off autocorrect=off><button class=s id=gu type=button>Usar esta direccion</button></details>\n"
+    "<details id=ic><summary>3. Mis iconos (opcional)</summary>\n"
+    "<p>Pon tus propias fotos en los iconos del menu. Se guardan en la PS4 y van en los temas que crees despues.</p>\n"
+    "<select id=sh><option value=r>Esquinas redondas</option><option value=c>Circulo</option><option value=q>Cuadrado</option></select>\n"
+    "<label class=b for=all>Una foto para todos</label><input id=all type=file accept='image/*'>\n"
+    "<p>O elige uno por uno (toca el nombre):</p><div id=il></div>\n"
+    "<button class=s id=bo type=button>Borrar mis iconos</button></details>\n"
     "<p id=t></p><p id=st class=ok></p>\n"
     "<script>\n"
     "var f=document.getElementById('f'),l=document.getElementById('l'),go=document.getElementById('go'),t=document.getElementById('t'),nm=document.getElementById('nm'),st=document.getElementById('st');\n"
@@ -399,6 +460,19 @@ static const char CS_PAGE[] =
     "document.getElementById('gv').onclick=function(){if(!f.files.length||f.files[0].type.indexOf('video')!=0){t.innerHTML='<span class=er>Primero elige un video</span>';return}go.disabled=true;vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 elige las opciones y pulsa CREAR TEMA.</b>':'<span class=er>'+e+'</span>'})};\n"
     "document.getElementById('gu').onclick=function(){var v=document.getElementById('u').value.trim();var x=new XMLHttpRequest();x.open('PUT','/url?tema='+q());\n"
     "x.onload=function(){t.innerHTML=x.status==200?'<b class=ok>Direccion guardada. En la PS4 pulsa CREAR TEMA.</b>':'<span class=er>'+x.responseText+'</span>'};x.send(v)};\n"
+    "var IC=[['c_browser','Navegador'],['c_gallery','Galeria'],['c_library','Biblioteca'],['c_folder','Carpeta'],['c_shareplay','Share Play'],['c_tvvideo','TV y video'],['c_livefromps','Live'],['c_usbmusic','Musica USB'],['c_disc','Disco'],['c_discoverlay','Disco (capa)'],['f_notification','Notificaciones'],['f_friend','Amigos'],['f_message','Mensajes'],['f_party','Fiesta'],['f_trophy','Trofeos'],['f_event','Eventos'],['f_community','Comunidad'],['f_setting','Ajustes'],['f_power','Encendido']];\n"
+    "function draw(im,size,pad,label,glow){var c=document.createElement('canvas');c.width=c.height=size;var x=c.getContext('2d'),w=size-2*pad,s=document.getElementById('sh').value;\n"
+    "function path(){x.beginPath();if(s=='c')x.arc(size/2,size/2,w/2,0,7);else{var r=s=='r'?w*0.18:0;x.moveTo(pad+r,pad);x.arcTo(pad+w,pad,pad+w,pad+w,r);x.arcTo(pad+w,pad+w,pad,pad+w,r);x.arcTo(pad,pad+w,pad,pad,r);x.arcTo(pad,pad,pad+w,pad,r)}x.closePath()}\n"
+    "if(glow){x.shadowColor='#fff';x.shadowBlur=pad*1.5;path();x.fillStyle='#fff';x.fill();x.shadowBlur=0}\n"
+    "x.save();path();x.clip();var m=Math.min(im.naturalWidth,im.naturalHeight);x.drawImage(im,(im.naturalWidth-m)/2,(im.naturalHeight-m)/2,m,m,pad,pad,w,w);\n"
+    "if(label){x.fillStyle='rgba(0,0,0,0.6)';x.fillRect(pad,size*0.72,w,size*0.2);x.fillStyle='#fff';x.font='bold '+Math.round(size*0.09)+'px sans-serif';x.textAlign='center';x.fillText(label,size/2,size*0.85)}x.restore();return c}\n"
+    "function put(k,c,done){c.toBlob(function(b){var x=new XMLHttpRequest();x.open('PUT','/icono?n='+k);x.onload=function(){done(x.status==200)};x.onerror=function(){done(false)};x.send(b)},'image/png')}\n"
+    "function send1(k,im,label,done){if(k.charAt(0)=='c'){put(k,draw(im,512,0,label,false),done);return}put(k,draw(im,128,8,'',false),function(ok){if(!ok){done(false);return}put(k+'_glow',draw(im,152,20,'',true),done)})}\n"
+    "function load(file,cb){var im=new Image();im.onload=function(){cb(im)};im.onerror=function(){t.innerHTML='<span class=er>No pude leer esa foto</span>'};im.src=URL.createObjectURL(file)}\n"
+    "IC.forEach(function(e){var d=document.createElement('label');d.className='f';d.style.display='block';d.textContent=e[1];var i=document.createElement('input');i.type='file';i.accept='image/*';i.style.display='none';d.appendChild(i);document.getElementById('il').appendChild(d);\n"
+    "i.onchange=function(){if(!i.files.length)return;load(i.files[0],function(im){send1(e[0],im,'',function(ok){t.innerHTML=ok?'<b class=ok>Icono guardado: '+e[1]+'</b>':'<span class=er>No se pudo guardar</span>';if(ok){var p=d.querySelector('canvas')||d.appendChild(document.createElement('canvas'));p.width=p.height=64;p.style.cssText='float:right;width:32px';p.getContext('2d').drawImage(draw(im,128,0,'',false),0,0,64,64)}})})}});\n"
+    "document.getElementById('all').onchange=function(){var f2=this.files[0];if(!f2)return;load(f2,function(im){var n=0;function nxt(){if(n>=IC.length){t.innerHTML='<b class=ok>Listos los '+n+' iconos. Ahora crea el tema en la PS4.</b>';return}t.textContent='Guardando iconos '+(n+1)+'/'+IC.length;send1(IC[n][0],im,IC[n][1],function(ok){if(!ok){t.innerHTML='<span class=er>No se pudo guardar</span>';return}n++;nxt()})}nxt()})};\n"
+    "document.getElementById('bo').onclick=function(){var x=new XMLHttpRequest();x.open('PUT','/iconos-borrar');x.onload=function(){t.innerHTML='<b class=ok>Iconos borrados.</b>'};x.send('')};\n"
     "setInterval(function(){fetch('/estado').then(function(r){return r.text()}).then(function(x){st.textContent=x;if(x.indexOf('HEVC')>=0&&!window.ah&&f.files.length&&f.files[0].type.indexOf('video')==0){window.ah=1;t.textContent='Video HEVC: convirtiendolo aqui en el iPhone...';go.disabled=true;vid(f.files[0],function(ok,e){go.disabled=false;t.innerHTML=ok?'<b class=ok>Listo. Ahora en la PS4 pulsa CREAR TEMA otra vez.</b>':'<span class=er>'+e+'</span>'})}}).catch(function(){})},3000);\n"
     "</script></body></html>\n";
 
@@ -520,6 +594,34 @@ static void cs_client(int fd) {
             cs_reply(fd, 200, "text/plain", "ok", 2);
             cr_msg(-1, "%s", "Direccion de imagen recibida.");
             g_csCount++;
+        }
+    } else if (!strncmp(buf, "PUT /iconos-borrar", 18)) {
+        ic_clear();
+        cs_reply(fd, 200, "text/plain", "ok", 2);
+        cr_msg(-1, "%s", "Iconos propios borrados.");
+    } else if (!strncmp(buf, "PUT /icono?n=", 13)) {
+        char key[60], path[80];
+        if (!cs_param(buf, "n", key, sizeof(key))) key[0] = 0;
+        if (!ic_path(key, path, sizeof(path)) || clen < 8 || clen > 1500000) {
+            cs_reply(fd, 400, "text/plain", "icono no valido", 15);
+        } else {
+            std::vector<uint8_t> d((size_t)clen);
+            long got = have - hdrEnd > clen ? clen : have - hdrEnd;
+            if (got > 0) memcpy(&d[0], buf + hdrEnd, (size_t)got);
+            while (got < clen) {
+                ssize_t r = recv(fd, &d[(size_t)got], (size_t)(clen - got), 0);
+                if (r <= 0) break;
+                got += r;
+            }
+            char dir[300], fin[400];
+            snprintf(dir, sizeof(dir), "%s/icons", plat_data_dir());
+            mkdir_p(dir);
+            ic_file(key, fin, sizeof(fin));
+            FILE *fp = got == clen && !memcmp(&d[0], "\x89PNG", 4) ? fopen(fin, "wb") : NULL;
+            bool ok = fp && fwrite(&d[0], 1, d.size(), fp) == d.size();
+            if (fp) fclose(fp);
+            if (ok) { cs_reply(fd, 200, "text/plain", "ok", 2); cr_msg(-1, "%s", "Icono propio recibido."); }
+            else { remove(fin); cs_reply(fd, 500, "text/plain", "no se pudo guardar", 18); }
         }
     } else if (!strncmp(buf, "PUT /up?name=", 13)) {
         char raw[300], name[120];

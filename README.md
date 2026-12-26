@@ -106,3 +106,6 @@ Opcion para el color de la pantalla de Ajustes (themecolor 0-7 y "casi negro") c
 
 ## v1.27 - mas colores de menu
 Ocho colores mas con una capa sobre gris oscuro. Sin probar en consola.
+
+## v1.28 - iconos propios
+Desde la pagina del iPhone se pueden poner fotos propias en los iconos del menu (cuadros y barra de arriba). Sin probar en consola.

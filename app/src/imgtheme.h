@@ -15,6 +15,7 @@ using imgdec::Img;
 
 struct Opts {
     bool animated = false;
+    std::vector<std::pair<std::string, Bytes> > extra;  // iconos propios: texture/content_icon/*.png, texture/function_icon/*.png
     int menu = 0;       // color de Ajustes: themecolor 0..7; 8 = casi negro (gris oscuro con capa negra)
     double speed = 0.1;  // segundos por cuadro
     double realSec = 0;  // >0: el tema debe durar esto (segundos); se ignora speed
@@ -574,6 +575,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     files.push_back({"texture/preview.png", prevPng});
     files.push_back({"sce_sys/icon0.png", iconPng});
     files.push_back({"sce_sys/pic1.png", bigPng});
+    for (size_t i = 0; i < op.extra.size(); i++) files.push_back(op.extra[i]);
     files.push_back({"theme.xml", str_bytes(theme_xml(name, op.accent, false, op.menu))});
 
     // ids
