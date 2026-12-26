@@ -82,3 +82,6 @@ El tema tiene como maximo 48 cuadros, asi que un video largo se veia a tirones (
 
 ## v1.19 - animacion con atlas
 Probado en PS4 13.52: `<case>` puede cambiar `uv_offset`. El modo animado mete 64 cuadros de 480x272 en cada textura (8x8). "Animado" usa 1 atlas (64 cuadros); "Animado MAXIMO" hasta 4 (256 cuadros, 16 MB, sin probar en consola). No repite cuadros: si el video tiene menos, usa los suyos. Se quita la prueba de limites.
+
+## v1.20 - icono nuevo
+Icono de la app con la foto elegida.
