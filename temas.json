@@ -54,5 +54,12 @@
   "summary": "Prueba 3: 4 atlas, contador 1-256 a 60 fps (experimental)",
   "url": "temas/UP0000-CUSA60003_00-UVTEST0798260000.pkg",
   "size": 18743296
+ },
+ {
+  "id": "UP0000-CUSA80843_00-LCQ90HLTA1AQJNG2",
+  "name": "PRUEBA Foto viva (angel)",
+  "summary": "Tema animado con movimiento suave, estilo Sony (experimental)",
+  "url": "temas/UP0000-CUSA80843_00-LCQ90HLTA1AQJNG2.pkg",
+  "size": 3670016
  }
 ]

@@ -525,14 +525,14 @@ static void draw_create() {
     char src[140];
     short_src(src, sizeof(src));
     for (int i = 0; i < CR_ROWS; i++) {
-        bool sel = i == g_sel, off = i == 1 && g_cr.mode == 0;
+        bool sel = i == g_sel, off = i == 1 && g_cr.mode < 2;
         int ry = y + i * rh;
         fill(x, ry, w, rh - 8, sel ? C_PANEL2 : C_PANEL);
         if (sel) fill(x, ry, 10, rh - 8, C_ACC);
         char lb[160];
         switch (i) {
             case 0: snprintf(lb, sizeof(lb), "Modo:  < %s >", CR_MODE[g_cr.mode]); break;
-            case 1: if (off) snprintf(lb, sizeof(lb), "Duracion:  (solo animado)"); else { double dv = CR_DUR_V[g_cr.speed < 0 ? 0 : g_cr.speed > 5 ? 5 : g_cr.speed]; int cap = g_cr.mode == 2 ? 256 : 64; if (dv > 0) { int f = (int)(cap / dv + 0.5); snprintf(lb, sizeof(lb), "Duracion:  < %g s del video (hasta %d cuadros/s) >", dv, f > 30 ? 30 : f); } else snprintf(lb, sizeof(lb), "Duracion:  < todo el video >"); } break;
+            case 1: if (off) snprintf(lb, sizeof(lb), "Duracion:  (solo animado)"); else { double dv = CR_DUR_V[g_cr.speed < 0 ? 0 : g_cr.speed > 5 ? 5 : g_cr.speed]; int cap = g_cr.mode == 3 ? 256 : 64; if (dv > 0) { int f = (int)(cap / dv + 0.5); snprintf(lb, sizeof(lb), "Duracion:  < %g s del video (hasta %d cuadros/s) >", dv, f > 30 ? 30 : f); } else snprintf(lb, sizeof(lb), "Duracion:  < todo el video >"); } break;
             case 2: snprintf(lb, sizeof(lb), "Oscurecer:  < %s >", CR_DARKEN[g_cr.darken]); break;
             case 3: snprintf(lb, sizeof(lb), "Desenfoque:  < %s >", CR_BLUR[g_cr.blur]); break;
             case 4: snprintf(lb, sizeof(lb), "Color:  < %s >", CR_ACCENT[g_cr.accent]); break;
@@ -739,7 +739,7 @@ static void input_create(uint32_t p) {
     int d = (p & BTN_RIGHT) ? 1 : (p & BTN_LEFT) ? -1 : 0;
     if (d) {
         switch (g_sel) {
-            case 0: g_cr.mode = clampi(g_cr.mode + d, 0, 2); break;
+            case 0: g_cr.mode = clampi(g_cr.mode + d, 0, 3); break;
             case 1: g_cr.speed = clampi(g_cr.speed + d, 0, 5); break;
             case 2: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
             case 3: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
@@ -757,7 +757,7 @@ static void input_create(uint32_t p) {
         if (g_sel == 5) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
         else if (g_sel == 6) cr_begin();
         else if (g_sel < 5) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
-            case 0: g_cr.mode = (g_cr.mode + dd) % 3; break;
+            case 0: g_cr.mode = (g_cr.mode + dd) % 4; break;
             case 1: g_cr.speed = (g_cr.speed + dd) % 6; break;
             case 2: g_cr.darken = (g_cr.darken + dd) % 4; break;
             case 3: g_cr.blur = (g_cr.blur + dd) % 4; break;

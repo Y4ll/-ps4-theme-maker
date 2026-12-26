@@ -85,3 +85,6 @@ Probado en PS4 13.52: `<case>` puede cambiar `uv_offset`. El modo animado mete 6
 
 ## v1.20 - icono nuevo
 Icono de la app con la foto elegida.
+
+## v1.21 - foto viva
+Modo con la tecnica de los temas dinamicos de Sony: foto 1920x1080 con zoom y desplazamiento suaves (trans_time/trans_curve) y particulas de luz. Sin probar en consola.

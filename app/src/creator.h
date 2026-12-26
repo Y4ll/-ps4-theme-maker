@@ -29,7 +29,7 @@
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
 static CrOpts g_cr = {0, 1, 0, 0, 0};
-static const char *CR_MODE[3] = {"Normal", "Animado (64 cuadros, probado)", "Animado MAXIMO (256 cuadros, sin probar)"};
+static const char *CR_MODE[4] = {"Normal", "Foto viva (nitida y fluida)", "Animado (64 cuadros, probado)", "Animado MAXIMO (256 cuadros, sin probar)"};
 static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
@@ -265,9 +265,10 @@ static void cr_worker() {
     }
     if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
     ithm::Opts op;
-    op.animated = J.o.mode >= 1;
+    op.animated = J.o.mode >= 2;
+    op.photo = J.o.mode == 1;
     // 1 atlas = 64 cuadros (probado en 13.52); 4 atlas = 256 cuadros, 16 MB (sin probar)
-    op.maxFrames = J.o.mode == 2 ? 256 : 64;
+    op.maxFrames = J.o.mode == 3 ? 256 : 64;
     op.speed = 0.1;
     if (J.o.speed >= 0 && J.o.speed < 6) op.maxSec = CR_DUR_V[J.o.speed];
     op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // siempre dura lo mismo que el video/GIF
@@ -289,7 +290,7 @@ static void cr_worker() {
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
-    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
+    bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() || op.photo ? NULL : &frames);
     if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
     cr_msg(3, "Listo: Tema-%s.pkg en /data/pkg. Instalalo con Package Installer y aplicalo en Ajustes > Temas > Personalizado.", base);

@@ -15,6 +15,7 @@ using imgdec::Img;
 
 struct Opts {
     bool animated = false;
+    bool photo = false;  // "foto viva": una foto nitida con movimiento suave (trans_time), sin cuadros
     double speed = 0.1;  // segundos por cuadro
     double realSec = 0;  // >0: el tema debe durar esto (segundos); se ignora speed
     int darken = 0;      // 0-60 %
@@ -437,10 +438,82 @@ static inline std::string index_xml(int total, double wait) {
     return s;
 }
 
+// ---------------------------------------------------------------- foto viva
+// Misma tecnica que los temas dinamicos de Sony: capas sueltas que la consola mueve con trans_time / trans_curve
+// (interpola ella, por eso se ve fluido). Una foto 1920x1080 mas particulas de luz.
+static inline Bytes glow_dds(int r, int g, int b) {  // punto de luz 32x32 en DXT5
+    const int N = 32;
+    Img z; z.w = 4; z.h = 4; z.px.assign(48, 0);
+    Bytes o = dds_encode(z);
+    o.resize(128 + (N / 4) * (N / 4) * 16, 0);
+    memcpy(&o[84], "DXT5", 4);
+    o[12] = N; o[16] = N;
+    o[20] = 0; o[21] = (uint8_t)(((N / 4) * (N / 4) * 16) >> 8);
+    const int col = c565(r, g, b);
+    size_t pos = 128;
+    for (int by = 0; by < N; by += 4)
+        for (int bx = 0; bx < N; bx += 4) {
+            o[pos] = 255; o[pos + 1] = 0;
+            uint64_t bits = 0;
+            for (int k = 0; k < 16; k++) {
+                double dx = bx + (k & 3) + 0.5 - N / 2.0, dy = by + k / 4 + 0.5 - N / 2.0;
+                double a = 1.0 - sqrt(dx * dx + dy * dy) / (N / 2.0);
+                a = a > 0 ? a * a * 1.6 : 0;
+                if (a > 1) a = 1;
+                int lv = (int)(a * 7 + 0.5);  // 0..7 (0 = transparente)
+                int idx = lv == 7 ? 0 : lv == 0 ? 1 : 8 - lv;
+                bits |= (uint64_t)idx << (3 * k);
+            }
+            for (int k = 0; k < 6; k++) o[pos + 2 + k] = (uint8_t)(bits >> (8 * k));
+            o[pos + 8] = o[pos + 10] = (uint8_t)col; o[pos + 9] = o[pos + 11] = (uint8_t)(col >> 8);
+            pos += 16;
+        }
+    return o;
+}
+
+static inline std::string photo_xml() {
+    std::string s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<raf angle_unit=\"degree\">\n\n\t<system camera_switch_mode=\"vertical\" layer_switch_distance=\"0\"/>\n\n"
+                    "\t<camera id=\"camera1\" type=\"perspective\" yfov=\"29\" znear=\"0.1\" zfar=\"300\" position=\"0 0 0\" direction=\"0 0 -1\" up=\"0 1 0\"/>\n"
+                    "\t<light id=\"light1\" type=\"ambient\" color=\"1 1 1\"/>\n\n\t<model id=\"plane\" file=\"plane.fbx\"/>\n\n"
+                    "\t<material id=\"bg\" effect=\"pure_texture\">\n\t\t<texture file=\"00.dds\"/>\n\t</material>\n"
+                    "\t<material id=\"glow\" effect=\"pure_texture\">\n\t\t<texture file=\"01.dds\"/>\n\t</material>\n\n"
+                    "\t<actor id=\"bg\" model=\"plane\" material=\"bg\" color=\"1 1 1 1\" scale=\"1 1 1\" position=\"0 0 9\" zsort=\"back_to_front\"/>\n";
+    const int NP = 24;
+    char b[300];
+    // pantalla visible: unas 189 x 106 unidades; el plano mide 197.4 x 111
+    for (int i = 0; i < NP; i++) {
+        double d = 1.4 + (i * 7 % 5) * 0.45;
+        snprintf(b, sizeof(b), "\t<actor id=\"p%02d\" model=\"plane\" material=\"glow\" color=\"1 1 1 0\" scale=\"%.4f %.4f 1\" position=\"%d -58 9.5\" zsort=\"back_to_front\"/>\n",
+                 i, d / 197.4, d / 111.0, (i * 67 % 180) - 90);
+        s += b;
+    }
+    // fondo: acercar y desplazar despacio, en bucle
+    static const double K[4][3] = {{1.10, 6, 3}, {1.02, -1, 0}, {1.10, -6, -3}, {1.02, 1, 0}};
+    s += "\n\t<sequence>\n";
+    for (int i = 0; i < 4; i++) {
+        snprintf(b, sizeof(b), "\t\t<case wait=\"12\">\n\t\t\t<actor id=\"bg\" scale=\"%g %g 1\" position=\"%g %g 9\" trans_time=\"12\" trans_curve=\"ease_in_out\"/>\n\t\t</case>\n",
+                 K[i][0], K[i][0], K[i][1], K[i][2]);
+        s += b;
+    }
+    s += "\t</sequence>\n";
+    for (int i = 0; i < NP; i++) {  // cada particula sube a su ritmo
+        int x = (i * 67 % 180) - 90, dx = (i * 31 % 17) - 8;
+        double half = 3.5 + (i * 13 % 11) * 0.45, delay = 0.1 + (i * 29 % 23) * 0.35, al = 0.55 + (i % 4) * 0.12;
+        snprintf(b, sizeof(b), "\t<sequence>\n\t\t<case wait=\"%.2f\">\n\t\t\t<actor id=\"p%02d\" color=\"1 1 1 0\" position=\"%d -58 9.5\"/>\n\t\t</case>\n", delay, i, x);
+        s += b;
+        snprintf(b, sizeof(b), "\t\t<case wait=\"%.2f\">\n\t\t\t<actor id=\"p%02d\" color=\"1 1 1 %.2f\" position=\"%d 0 9.5\" trans_time=\"%.2f\" trans_curve=\"linear\"/>\n\t\t</case>\n", half, i, al, x + dx, half);
+        s += b;
+        snprintf(b, sizeof(b), "\t\t<case wait=\"%.2f\">\n\t\t\t<actor id=\"p%02d\" color=\"1 1 1 0\" position=\"%d 58 9.5\" trans_time=\"%.2f\" trans_curve=\"linear\"/>\n\t\t</case>\n\t</sequence>\n", half, i, x - dx / 2, half);
+        s += b;
+    }
+    return s + "\n</raf>\n";
+}
+
 typedef std::function<void(const char *)> Prog;
 
 // Crea el tema y deja el .pkg en outPath. Devuelve false y rellena err si algo falla.
 static inline bool make_theme(const Bytes &file, const std::string &name, const Opts &op, const std::string &outPath, const Prog &prog, std::string &err, std::string *cidOut = NULL, const std::vector<Bytes> *frameFiles = NULL) {
+    const bool anim = op.animated && !op.photo;
     std::vector<std::pair<std::string, Bytes> > files;
     Img art;
     std::vector<Bytes> atlas;
@@ -454,13 +527,13 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     };
     prog("Leyendo la imagen...");
     if (!op.videoPath.empty()) {  // video MP4/MOV leido dentro de la PS4
-        int want = op.animated ? op.maxFrames : 1;
+        int want = anim ? op.maxFrames : 1;
         double vsec = 0;
         std::string e3;
         bool okv = vid::grab(op.videoPath, want, [&](int k, Img &c) {
             if (k < 0 || k >= want) return;
             if (k == 0) art = c;
-            if (op.animated) add(k, c);
+            if (anim) add(k, c);
         }, &vsec, op.maxSec, [&](int pct, const char *msg) {
             char m[80];
             snprintf(m, sizeof(m), "%s %d%%", msg, pct);
@@ -470,7 +543,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
         if (!okv) { err = e3.empty() ? "No pude leer el video." : e3; return false; }
         useSec = vsec > 0.1 ? vsec : 5;
     } else if (frameFiles && !frameFiles->empty()) {  // cuadros de un video (los saca el iPhone) como JPG
-        if (!op.animated) {
+        if (!anim) {
             if (!imgdec::decode_any((*frameFiles)[0].data(), (*frameFiles)[0].size(), art, err)) return false;
         } else {
             const int fn = (int)frameFiles->size();
@@ -492,7 +565,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
                 prog(m);
             }
         }
-    } else if (op.animated) {
+    } else if (anim) {
         imgdec::GifInfo gi;
         if (!(file.size() > 6 && !memcmp(file.data(), "GIF8", 4)) || !imgdec::gif_info(file.data(), file.size(), gi)) {
             err = "Para un tema animado hace falta un GIF o un video MP4/MOV.";
@@ -528,7 +601,14 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     Bytes bigPng = png_encode(big);
     Bytes prevPng = png_encode(cover(big, 740, 416));
     Bytes iconPng = png_encode(cover(big, 512, 512));
-    if (!op.animated) {
+    if (op.photo) {
+        static const int GL[4][3] = {{140, 200, 255}, {255, 205, 90}, {255, 255, 255}, {255, 110, 90}};
+        const int ac = op.accent < 0 || op.accent > 3 ? 0 : op.accent;
+        files.push_back({"scene/background.raf/00.dds", dds_encode(big)});
+        files.push_back({"scene/background.raf/01.dds", glow_dds(GL[ac][0], GL[ac][1], GL[ac][2])});
+        files.push_back({"scene/background.raf/plane.mdx", Bytes(PLANE_MDX, PLANE_MDX + sizeof(PLANE_MDX))});
+        files.push_back({"scene/background.raf/index.xml", str_bytes(photo_xml())});
+    } else if (!anim) {
         files.push_back({"texture/background/homescreen.png", bigPng});
         files.push_back({"texture/background/functionscreen.png", bigPng});
     } else {
