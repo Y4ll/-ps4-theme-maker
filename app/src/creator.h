@@ -28,8 +28,8 @@
 
 // ---------- opciones (se cambian con el mando) ----------
 struct CrOpts { int mode, speed, darken, blur, accent; };
-static CrOpts g_cr = {0, 2, 0, 0, 0};
-static const char *CR_MODE[3] = {"Normal", "Animado (48 cuadros, velocidad del video)", "PRUEBA DE LIMITES (crea 5 temas)"};
+static CrOpts g_cr = {0, 1, 0, 0, 0};
+static const char *CR_MODE[3] = {"Normal", "Animado (64 cuadros, probado)", "Animado MAXIMO (256 cuadros, sin probar)"};
 static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
 static const char *CR_SPEED_V[5] = {"0.0167", "0.05", "0.1", "0.2", "0.1"};
@@ -224,7 +224,7 @@ static void cr_worker() {
     std::vector<Bytes> frames;
     int fn = 0, fi = 0, durMs = 0;
     char videoPath[460] = "";
-    if (J.file[0] && sscanf(J.file, "frame_%d_%d_%d.jpg", &fi, &fn, &durMs) == 3 && fn >= 1 && fn <= 48) {  // video convertido por el iPhone
+    if (J.file[0] && sscanf(J.file, "frame_%d_%d_%d.jpg", &fi, &fn, &durMs) == 3 && fn >= 1 && fn <= 256) {  // video convertido por el iPhone
         for (int i = 0; i < fn; i++) {
             char lp[400];
             snprintf(lp, sizeof(lp), "%s/inputs/frame_%02d_%d_%d.jpg", plat_data_dir(), i, fn, durMs);
@@ -266,7 +266,8 @@ static void cr_worker() {
     if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
     ithm::Opts op;
     op.animated = J.o.mode >= 1;
-    // limites medidos en consolas reales (otras apps): maximo 6 MiB de .dds y maximo 48 cuadros
+    // 1 atlas = 64 cuadros (probado en 13.52); 4 atlas = 256 cuadros, 16 MB (sin probar)
+    op.maxFrames = J.o.mode == 2 ? 256 : 64;
     op.speed = 0.1;
     if (J.o.speed >= 0 && J.o.speed < 6) op.maxSec = CR_DUR_V[J.o.speed];
     op.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;  // siempre dura lo mismo que el video/GIF
@@ -285,33 +286,6 @@ static void cr_worker() {
         if (!k) snprintf(base, sizeof(base), "%s", J.id);
     }
     mkdir_p(PKG_DIR);
-    if (J.o.mode == 2) {  // prueba de limites: varios temas del mismo video con distinto tamano
-        struct PC { const char *tag; int frames, w, h; };  // todos <= 6 MiB
-        static const PC pcs[5] = {{"P1-48cuadros-640x360", 48, 640, 360}, {"P2-53cuadros-640x360", 53, 640, 360}, {"P3-64cuadros-544x304", 64, 544, 304},
-                                  {"P4-96cuadros-448x252", 96, 448, 252}, {"P5-128cuadros-384x216", 128, 384, 216}};
-        std::string list;
-        int made = 0;
-        for (int pi = 0; pi < 5; pi++) {
-            if (g_crCancel.load()) { cr_msg(0, "Cancelado."); return; }
-            ithm::Opts o2 = op;
-            o2.animated = true;
-            o2.maxFrames = pcs[pi].frames; o2.fw = pcs[pi].w; o2.fh = pcs[pi].h;
-            o2.sceneLimit = 6 * 1024 * 1024;
-            o2.realSec = (durMs > 0 && fn > 0) ? durMs / 1000.0 : -1;
-            char o3[320], nm3[120];
-            snprintf(o3, sizeof(o3), "%s/Tema-%s-%s.pkg", PKG_DIR, base, pcs[pi].tag);
-            snprintf(nm3, sizeof(nm3), "%s %s", J.name, pcs[pi].tag);
-            std::string e4;
-            { char pm[40]; snprintf(pm, sizeof(pm), "Prueba %d de 5...", pi + 1); cr_msg(1, "%s", pm); }
-            if (ithm::make_theme(data, nm3, o2, o3, [](const char *m) { cr_msg(1, "%s", m); }, e4, NULL, frames.empty() ? NULL : &frames)) { made++; list += std::string(list.empty() ? "" : ", ") + pcs[pi].tag; }
-            else if (pi == 0) { cr_msg(4, "%s", e4.c_str()); return; }
-        }
-        if (videoPath[0] && made) remove(videoPath);
-        char mm[500];
-        snprintf(mm, sizeof(mm), "Listo: %d temas de prueba en /data/pkg (Tema-%s-P1 a P5). Instala y aplica cada uno y dime cuales dan error CE-38196-7.", made, base);
-        cr_msg(3, "%s", mm);
-        return;
-    }
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
@@ -391,7 +365,7 @@ static const char CS_PAGE[] =
     "<input id=nm type=text maxlength=40 placeholder='Nombre del tema' autocapitalize=words>\n"
     "<label class=b for=f>1. Elegir foto, GIF o video</label><input id=f type=file accept='image/*,video/*'>\n"
     "<div id=l></div><button id=go disabled>2. Subir a la PS4</button>\n"
-    "<button class=s id=gv type=button>Si un video falla: convertirlo en el iPhone (usa 20 s)</button>\n"
+    "<button class=s id=gv type=button>Si un video falla: convertirlo en el iPhone (usa 10 s)</button>\n"
     "<details><summary>O pega la direccion (URL https) de una imagen</summary>\n"
     "<input id=u type=text placeholder='https://...' autocapitalize=off autocorrect=off><button class=s id=gu type=button>Usar esta direccion</button></details>\n"
     "<p id=t></p><p id=st class=ok></p>\n"
@@ -403,7 +377,7 @@ static const char CS_PAGE[] =
     "function vid(file,done){var v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v.src=URL.createObjectURL(file);\n"
     "v.onerror=function(){done(null,'Este video no se puede leer en el iPhone')};\n"
     "v.onloadedmetadata=function(){var d=v.duration;if(!isFinite(d)||d<=0){done(null,'No pude leer la duracion del video');return}\n"
-    "var span=Math.min(d,20),n=48,W=1280,H=720,cv=document.createElement('canvas');cv.width=W;cv.height=H;var cx=cv.getContext('2d'),i=0,nm0=q();\n"
+    "var span=Math.min(d,10),n=Math.max(2,Math.min(256,Math.round(span*30))),W=960,H=540,cv=document.createElement('canvas');cv.width=W;cv.height=H;var cx=cv.getContext('2d'),i=0,nm0=q();\n"
     "function up(b,k){var x=new XMLHttpRequest();x.open('PUT','/up?name=frame_'+(k<10?'0':'')+k+'_'+n+'_'+Math.round(span*1000)+'.jpg&tema='+nm0);x.onload=function(){if(x.status==200){i++;nxt()}else done(null,x.responseText)};x.onerror=function(){done(null,'Error de red')};x.send(b)}\n"
     "function nxt(){if(i>=n){done(true);return}t.textContent='Procesando el video en el iPhone: '+i+'/'+n;v.currentTime=Math.min(d-0.05,i*span/n)}\n"
     "v.onseeked=function(){var sw=v.videoWidth,sh=v.videoHeight,a=W/H,cw=sw,ch=sh;if(sw/sh>a)cw=sh*a;else ch=sw/a;cx.drawImage(v,(sw-cw)/2,(sh-ch)/2,cw,ch,0,0,W,H);cv.toBlob(function(b){up(b,i)},'image/jpeg',0.85)};\n"

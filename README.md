@@ -79,3 +79,6 @@ Segun las medidas hechas en consolas reales por otros proyectos (PS4-Ultimate-Th
 
 ## v1.18 - duracion del tramo
 El tema tiene como maximo 48 cuadros, asi que un video largo se veia a tirones (10 s = 5 cuadros/s). Nueva opcion "Duracion": usa solo los primeros 2, 3, 4, 6 o 10 s del video (24, 16, 12, 8 o 5 cuadros por segundo) o todo. Por defecto 4 s (12 cuadros/s). Solo para videos MP4/MOV.
+
+## v1.19 - animacion con atlas
+Probado en PS4 13.52: `<case>` puede cambiar `uv_offset`. El modo animado mete 64 cuadros de 480x272 en cada textura (8x8). "Animado" usa 1 atlas (64 cuadros); "Animado MAXIMO" hasta 4 (256 cuadros, 16 MB, sin probar en consola). No repite cuadros: si el video tiene menos, usa los suyos. Se quita la prueba de limites.

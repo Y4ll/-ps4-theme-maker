@@ -532,7 +532,7 @@ static void draw_create() {
         char lb[160];
         switch (i) {
             case 0: snprintf(lb, sizeof(lb), "Modo:  < %s >", CR_MODE[g_cr.mode]); break;
-            case 1: if (off) snprintf(lb, sizeof(lb), "Duracion:  (solo animado)"); else { double dv = CR_DUR_V[g_cr.speed < 0 ? 0 : g_cr.speed > 5 ? 5 : g_cr.speed]; if (dv > 0) snprintf(lb, sizeof(lb), "Duracion:  < %g s del video (%d cuadros/s) >", dv, (int)(48 / dv + 0.5)); else snprintf(lb, sizeof(lb), "Duracion:  < todo el video (a tirones) >"); } break;
+            case 1: if (off) snprintf(lb, sizeof(lb), "Duracion:  (solo animado)"); else { double dv = CR_DUR_V[g_cr.speed < 0 ? 0 : g_cr.speed > 5 ? 5 : g_cr.speed]; int cap = g_cr.mode == 2 ? 256 : 64; if (dv > 0) { int f = (int)(cap / dv + 0.5); snprintf(lb, sizeof(lb), "Duracion:  < %g s del video (hasta %d cuadros/s) >", dv, f > 30 ? 30 : f); } else snprintf(lb, sizeof(lb), "Duracion:  < todo el video >"); } break;
             case 2: snprintf(lb, sizeof(lb), "Oscurecer:  < %s >", CR_DARKEN[g_cr.darken]); break;
             case 3: snprintf(lb, sizeof(lb), "Desenfoque:  < %s >", CR_BLUR[g_cr.blur]); break;
             case 4: snprintf(lb, sizeof(lb), "Color:  < %s >", CR_ACCENT[g_cr.accent]); break;

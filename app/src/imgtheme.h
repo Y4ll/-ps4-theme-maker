@@ -20,9 +20,9 @@ struct Opts {
     int darken = 0;      // 0-60 %
     int blur = 0;        // 0-20 (px sobre 1920)
     int accent = 0;      // 0 azul, 1 dorado, 2 blanco, 3 rojo
-    int maxFrames = 48, fw = 640, fh = 360;
+    int maxFrames = 64;              // cuadros como maximo, repartidos en atlas de 8x8 celdas de 480x272
     double maxSec = 0;                 // usar solo los primeros N segundos del video (0 = todo)
-    int sceneLimit = 6 * 1024 * 1024;  // modo GRANDE: 16 MB (experimental)
+    int sceneLimit = 16 * 1024 * 1024;
     std::string videoPath;       // si no esta vacio: video MP4/MOV (H.264) que se lee dentro de la PS4
     bool (*cancel)() = NULL;     // devuelve true si el usuario cancelo
 };
@@ -311,6 +311,26 @@ static inline Bytes dds_encode(const Img &im) {  // w y h multiplos de 4
     return o;
 }
 
+// Mete un cuadro (ya de CW x CH) en la celda k. Se comprime suelto y se copian sus bloques: asi no hace falta
+// guardar en memoria los cuadros sin comprimir.
+static inline void atlas_put(std::vector<Bytes> &at, int k, const Img &f) {
+    const int PER_ = 64, COLS_ = 8, W = 480 * 8, H = 272 * 8;
+    int a = k / PER_, c = k % PER_;
+    if ((int)at.size() <= a) at.resize(a + 1);
+    if (at[a].empty()) {
+        Img z; z.w = 4; z.h = 4; z.px.assign(48, 0);
+        Bytes head = dds_encode(z);
+        at[a].assign(128 + (size_t)(W / 4) * (H / 4) * 8, 0);
+        memcpy(&at[a][0], &head[0], 128);
+        auto w32 = [&](size_t off, uint32_t v) { for (int i = 0; i < 4; i++) at[a][off + i] = (uint8_t)(v >> (8 * i)); };
+        w32(12, H); w32(16, W); w32(20, (uint32_t)((W / 4) * (H / 4) * 8));
+    }
+    Bytes d = dds_encode(f);
+    const size_t row = (size_t)(f.w / 4) * 8, arow = (size_t)(W / 4) * 8;
+    for (int by = 0; by < f.h / 4; by++)
+        memcpy(&at[a][128 + ((size_t)(c / COLS_) * (f.h / 4) + by) * arow + (size_t)(c % COLS_) * row], &d[128 + by * row], row);
+}
+
 // ---------------------------------------------------------------- piezas del tema
 static const uint8_t PLANE_MDX[420] = {
     0x58,0x44,0x4d,0x2e,0x30,0x30,0x2e,0x31,0x4d,0x53,0x50,0x00,0x00,0x00,0x00,0x00,0x02,0x00,0x10,0x00,0x10,0x00,0x00,0x00,
@@ -392,18 +412,26 @@ static inline std::string theme_xml(const std::string &label0, int accent, bool 
     return s;
 }
 
-static inline std::string index_xml(int count, double wait) {
-    char b[200];
+// Atlas: 64 cuadros por textura; cada paso de la secuencia mueve uv_offset (probado en PS4 13.52 con 1 atlas).
+static const int CW = 480, CH = 272, COLS = 8, PER = COLS * COLS;
+
+static inline std::string index_xml(int total, double wait) {
+    char b[300];
+    const int atlases = (total + PER - 1) / PER;
+    const double sc = 1.0 / COLS;
     std::string s = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<raf angle_unit=\"degree\">\n\n\t<system camera_switch_mode=\"vertical\" layer_switch_distance=\"0\"/>\n\n"
                     "\t<camera id=\"camera1\" type=\"perspective\" yfov=\"29\" znear=\"0.1\" zfar=\"300\" position=\"0 0 0\" direction=\"0 0 -1\" up=\"0 1 0\"/>\n"
                     "\t<light id=\"light1\" type=\"ambient\" color=\"1 1 1\"/>\n\n\t<model id=\"plane\" file=\"plane.fbx\"/>\n\n";
-    for (int i = 0; i < count; i++) { snprintf(b, sizeof(b), "\t<material id=\"f%02d\" effect=\"pure_texture\">\n\t\t<texture file=\"%02d.dds\"/>\n\t</material>\n", i, i); s += b; }
+    for (int a = 0; a < atlases; a++) { snprintf(b, sizeof(b), "\t<material id=\"f%02d\" effect=\"pure_texture\">\n\t\t<texture file=\"%02d.dds\"/>\n\t</material>\n", a, a); s += b; }
     s += "\n";
-    for (int i = 0; i < count; i++) { snprintf(b, sizeof(b), "\t<actor id=\"f%02d\" model=\"plane\" material=\"f%02d\" color=\"1 1 1 %d\" position=\"0 0 9\" zsort=\"back_to_front\"/>\n", i, i, i == 0 ? 1 : 0); s += b; }
+    for (int a = 0; a < atlases; a++) { snprintf(b, sizeof(b), "\t<actor id=\"f%02d\" model=\"plane\" material=\"f%02d\" color=\"1 1 1 %d\" uv_scale=\"%g %g\" uv_offset=\"0 0\" position=\"0 0 9\" zsort=\"back_to_front\"/>\n", a, a, a == 0 ? 1 : 0, sc, sc); s += b; }
     s += "\n\t<sequence>\n";
-    for (int i = 0; i < count; i++) {
-        snprintf(b, sizeof(b), "\t\t<case wait=\"%g\">\n\t\t\t<actor id=\"f%02d\" color=\"1 1 1 0\"/>\n\t\t\t<actor id=\"f%02d\" color=\"1 1 1 1\"/>\n\t\t</case>\n", wait, i, (i + 1) % count);
-        s += b;
+    for (int i = 0; i < total; i++) {
+        int n = (i + 1) % total, a = i / PER, na = n / PER, k = n % PER;
+        snprintf(b, sizeof(b), "\t\t<case wait=\"%.6g\">\n", wait); s += b;
+        if (a != na) { snprintf(b, sizeof(b), "\t\t\t<actor id=\"f%02d\" color=\"1 1 1 0\"/>\n", a); s += b; }
+        snprintf(b, sizeof(b), "\t\t\t<actor id=\"f%02d\"%s uv_offset=\"%g %g\"/>\n", na, a != na ? " color=\"1 1 1 1\"" : "", (k % COLS) * sc, (k / COLS) * sc); s += b;
+        s += "\t\t</case>\n";
     }
     s += "\t</sequence>\n\n</raf>\n";
     return s;
@@ -413,24 +441,26 @@ typedef std::function<void(const char *)> Prog;
 
 // Crea el tema y deja el .pkg en outPath. Devuelve false y rellena err si algo falla.
 static inline bool make_theme(const Bytes &file, const std::string &name, const Opts &op, const std::string &outPath, const Prog &prog, std::string &err, std::string *cidOut = NULL, const std::vector<Bytes> *frameFiles = NULL) {
-    const int SCENE_LIMIT = op.sceneLimit;
     std::vector<std::pair<std::string, Bytes> > files;
     Img art;
-    std::vector<Img> frames;
+    std::vector<Bytes> atlas;
+    int nfr = 0;             // cuadros metidos en los atlas
+    double useSec = 0;       // segundos que duran esos cuadros
+    auto add = [&](int k, const Img &c) {
+        Img f = cover(c, CW, CH);
+        adjust(f, op.darken, op.blur);
+        atlas_put(atlas, k, f);
+        if (k + 1 > nfr) nfr = k + 1;
+    };
     prog("Leyendo la imagen...");
     if (!op.videoPath.empty()) {  // video MP4/MOV leido dentro de la PS4
         int want = op.animated ? op.maxFrames : 1;
-        frames.assign(want, Img());
         double vsec = 0;
         std::string e3;
         bool okv = vid::grab(op.videoPath, want, [&](int k, Img &c) {
             if (k < 0 || k >= want) return;
             if (k == 0) art = c;
-            if (op.animated) {
-                Img f = cover(c, op.fw, op.fh);
-                adjust(f, op.darken, op.blur);
-                frames[k] = f;
-            }
+            if (op.animated) add(k, c);
         }, &vsec, op.maxSec, [&](int pct, const char *msg) {
             char m[80];
             snprintf(m, sizeof(m), "%s %d%%", msg, pct);
@@ -438,22 +468,27 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
             return !(op.cancel && op.cancel());
         }, e3);
         if (!okv) { err = e3.empty() ? "No pude leer el video." : e3; return false; }
-        if (!op.animated) frames.clear();
-        else if (op.realSec < 0) { const_cast<Opts &>(op).realSec = vsec > 0.5 ? vsec : 5; }
+        useSec = vsec > 0.1 ? vsec : 5;
     } else if (frameFiles && !frameFiles->empty()) {  // cuadros de un video (los saca el iPhone) como JPG
         if (!op.animated) {
             if (!imgdec::decode_any((*frameFiles)[0].data(), (*frameFiles)[0].size(), art, err)) return false;
         } else {
-            if (frameFiles->size() < 2) { err = "El video dio un solo cuadro."; return false; }
-            for (size_t i = 0; i < frameFiles->size() && (int)i < op.maxFrames; i++) {
+            const int fn = (int)frameFiles->size();
+            if (fn < 2) { err = "El video dio un solo cuadro."; return false; }
+            const double all = op.realSec > 0 ? op.realSec : fn * op.speed;
+            int usable = fn;  // solo los primeros maxSec segundos
+            useSec = all;
+            if (op.maxSec > 0 && all > op.maxSec + 0.05) { usable = (int)(fn * op.maxSec / all); useSec = op.maxSec; }
+            if (usable < 2) usable = 2;
+            const int n = usable < op.maxFrames ? usable : op.maxFrames;
+            for (int k = 0; k < n; k++) {
+                const Bytes &jf = (*frameFiles)[(size_t)((long long)k * usable / n)];
                 Img c;
-                if (!imgdec::decode_any((*frameFiles)[i].data(), (*frameFiles)[i].size(), c, err)) return false;
-                if (i == 0) art = c;
-                Img f = cover(c, op.fw, op.fh);
-                adjust(f, op.darken, op.blur);
-                frames.push_back(f);
+                if (!imgdec::decode_any(jf.data(), jf.size(), c, err)) return false;
+                if (k == 0) art = c;
+                add(k, c);
                 char m[80];
-                snprintf(m, sizeof(m), "Procesando cuadros %d/%d...", (int)frames.size(), (int)frameFiles->size());
+                snprintf(m, sizeof(m), "Procesando cuadros %d/%d...", k + 1, n);
                 prog(m);
             }
         }
@@ -464,29 +499,24 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
             return false;
         }
         if (gi.frames < 2) { err = "Ese GIF solo tiene 1 cuadro. Usa un GIF con movimiento."; return false; }
-        const int FW = op.fw, FH = op.fh;
-        int maxF = (SCENE_LIMIT - 8192) / ((FW / 4) * (FH / 4) * 8 + 128);
-        if (maxF > op.maxFrames) maxF = op.maxFrames;
-        int n = gi.frames < maxF ? gi.frames : maxF;
-        double gifSec = gi.durCs / 100.0 * (double)n / gi.frames;
+        const int n = gi.frames < op.maxFrames ? gi.frames : op.maxFrames;
+        useSec = gi.durCs > 0 ? gi.durCs / 100.0 : gi.frames * op.speed;
         std::vector<char> pick(gi.frames, 0);
         for (int k = 0; k < n; k++) pick[(long)k * gi.frames / n] = 1;
         std::string e2;
         bool first = true;
+        int got = 0;
         bool ok = imgdec::gif_decode(file.data(), file.size(), [&](int i, const Img &c) {
             if (first) { art = c; first = false; }
             if (i < (int)pick.size() && pick[i]) {
-                Img f = cover(c, FW, FH);
-                adjust(f, op.darken, op.blur);
-                frames.push_back(f);
+                add(got++, c);
                 char m[80];
-                snprintf(m, sizeof(m), "Procesando cuadros %d/%d...", (int)frames.size(), n);
+                snprintf(m, sizeof(m), "Procesando cuadros %d/%d...", got, n);
                 prog(m);
             }
             return true;
         }, e2);
-        if (!ok || frames.size() < 2) { err = e2.empty() ? "No pude leer el GIF." : e2; return false; }
-        if (op.realSec < 0) { const_cast<Opts &>(op).realSec = gifSec; }  // -1 = usar el tiempo del propio GIF
+        if (!ok || nfr < 2) { err = e2.empty() ? "No pude leer el GIF." : e2; return false; }
     } else {
         if (!imgdec::decode_any(file.data(), file.size(), art, err)) return false;
     }
@@ -502,14 +532,14 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
         files.push_back({"texture/background/homescreen.png", bigPng});
         files.push_back({"texture/background/functionscreen.png", bigPng});
     } else {
-        prog("Comprimiendo cuadros...");
+        if (nfr < 2) { err = "Hacen falta al menos 2 cuadros."; return false; }
         char nm[48];
-        for (size_t i = 0; i < frames.size(); i++) { snprintf(nm, sizeof(nm), "scene/background.raf/%02d.dds", (int)i); files.push_back({nm, dds_encode(frames[i])}); }
+        for (size_t i = 0; i < atlas.size(); i++) { snprintf(nm, sizeof(nm), "scene/background.raf/%02d.dds", (int)i); files.push_back({nm, Bytes()}); files.back().second.swap(atlas[i]); }
         files.push_back({"scene/background.raf/plane.mdx", Bytes(PLANE_MDX, PLANE_MDX + sizeof(PLANE_MDX))});
-        files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml((int)frames.size(), op.realSec > 0 ? op.realSec / frames.size() : op.speed))});
+        files.push_back({"scene/background.raf/index.xml", str_bytes(index_xml(nfr, useSec / nfr))});
         size_t tot = 0;
         for (size_t i = 0; i < files.size(); i++) if (files[i].first.compare(0, 21, "scene/background.raf/") == 0) tot += files[i].second.size();
-        if (tot > (size_t)SCENE_LIMIT) { err = "La escena pesa demasiado para este modo."; return false; }
+        if (tot > (size_t)op.sceneLimit) { err = "La escena pesa demasiado para este modo."; return false; }
     }
     files.push_back({"texture/preview.png", prevPng});
     files.push_back({"sce_sys/icon0.png", iconPng});
