@@ -96,5 +96,12 @@
   "summary": "Cuadros mas grandes, 64 cuadros a 24 por segundo (sin probar)",
   "url": "temas/UP0000-CUSA50908_00-CQB0YXIPO2FNCQHH.pkg",
   "size": 20054016
+ },
+ {
+  "id": "UP0000-CUSA60011_00-PINGPONG00000001",
+  "name": "PRUEBA D: Itachi ida y vuelta (10 s, 672x384)",
+  "summary": "El tramo de 5 s se reproduce y regresa (sin probar)",
+  "url": "temas/UP0000-CUSA60011_00-PINGPONG00000001.pkg",
+  "size": 19660800
  }
 ]
