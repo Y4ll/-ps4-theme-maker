@@ -103,5 +103,12 @@
   "summary": "El tramo de 5 s se reproduce y regresa (sin probar)",
   "url": "temas/UP0000-CUSA60011_00-PINGPONG00000001.pkg",
   "size": 19660800
+ },
+ {
+  "id": "UP0000-CUSA60012_00-PINGPONG00000960",
+  "name": "PRUEBA E: Itachi 960x544 ida y vuelta (5 s)",
+  "summary": "Cuadros grandes; va y regresa (sin probar)",
+  "url": "temas/UP0000-CUSA60012_00-PINGPONG00000960.pkg",
+  "size": 20054016
  }
 ]
