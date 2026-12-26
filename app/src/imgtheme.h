@@ -312,6 +312,25 @@ static inline Bytes dds_encode(const Img &im) {  // w y h multiplos de 4
     return o;
 }
 
+// Realce de bordes: el cuadro se ve ampliado 4 veces en la TV y el reducido queda blando.
+static inline void sharpen(Img &im) {
+    const Img src = im;
+    const int W = im.w, H = im.h;
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            for (int c = 0; c < 3; c++) {
+                int sum = 0;  // media 3x3 ponderada (1 2 1 / 2 4 2 / 1 2 1)
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        const int xx = x + dx < 0 ? 0 : x + dx >= W ? W - 1 : x + dx, yy = y + dy < 0 ? 0 : y + dy >= H ? H - 1 : y + dy;
+                        sum += src.px[((size_t)yy * W + xx) * 3 + c] * (2 - abs(dx)) * (2 - abs(dy));
+                    }
+                const int v = src.px[((size_t)y * W + x) * 3 + c];
+                const int o = v + (v * 16 - sum) * 7 / 160;  // fuerza 0.7
+                im.px[((size_t)y * W + x) * 3 + c] = (uint8_t)(o < 0 ? 0 : o > 255 ? 255 : o);
+            }
+}
+
 // Mete un cuadro (ya de CW x CH) en la celda k. Se comprime suelto y se copian sus bloques: asi no hace falta
 // guardar en memoria los cuadros sin comprimir.
 static inline void atlas_put(std::vector<Bytes> &at, int k, const Img &f) {
@@ -522,6 +541,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     auto add = [&](int k, const Img &c) {
         Img f = cover(c, CW, CH);
         adjust(f, op.darken, op.blur);
+        if (op.blur == 0) sharpen(f);
         atlas_put(atlas, k, f);
         if (k + 1 > nfr) nfr = k + 1;
     };

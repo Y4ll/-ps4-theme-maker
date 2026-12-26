@@ -88,3 +88,6 @@ Icono de la app con la foto elegida.
 
 ## v1.21 - foto viva
 Modo con la tecnica de los temas dinamicos de Sony: foto 1920x1080 con zoom y desplazamiento suaves (trans_time/trans_curve) y particulas de luz. Sin probar en consola.
+
+## v1.22 - cuadros mas nitidos
+Realce de bordes en los cuadros del modo animado (si no se pide desenfoque). Mismo peso y mismos cuadros.
