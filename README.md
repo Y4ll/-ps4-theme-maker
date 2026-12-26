@@ -103,3 +103,6 @@ Icono de la app con la foto elegida.
 
 ## v1.26 - color del menu
 Opcion para el color de la pantalla de Ajustes (themecolor 0-7 y "casi negro") con ejemplo en la app. Sin probar en consola.
+
+## v1.27 - mas colores de menu
+Ocho colores mas con una capa sobre gris oscuro. Sin probar en consola.

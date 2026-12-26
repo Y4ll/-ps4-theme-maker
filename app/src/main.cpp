@@ -763,7 +763,7 @@ static void input_create(uint32_t p) {
             case 1: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
             case 2: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
             case 3: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
-            case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 8); break;
+            case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 16); break;
         }
     }
     if (p & BTN_CIRCLE) { cs_stop(); g_scr = S_MENU; g_sel = 0; return; }
@@ -781,7 +781,7 @@ static void input_create(uint32_t p) {
             case 1: g_cr.darken = (g_cr.darken + dd) % 4; break;
             case 2: g_cr.blur = (g_cr.blur + dd) % 4; break;
             case 3: g_cr.accent = (g_cr.accent + dd) % 4; break;
-            case 4: g_cr.menu = (g_cr.menu + dd) % 9; break;
+            case 4: g_cr.menu = (g_cr.menu + dd) % 17; break;
         } }
     }
 }

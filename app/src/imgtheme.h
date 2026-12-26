@@ -417,7 +417,9 @@ static inline Bytes make_sfo(const std::string &title, const std::string &cid, c
 }
 
 static inline std::string theme_xml(const std::string &label0, int accent, bool bgm, int menu = 0) {
-    if (menu < 0 || menu > 8) menu = 0;
+    if (menu < 0 || menu > 16) menu = 0;
+    // 9 en adelante: base gris oscuro con una capa de color (functionscreen-dimmer, #AARRGGBB)
+    static const char *LAYER[8] = {"E6128C46", "E60A4628", "E6008C96", "E6DC6414", "E6641028", "E65A371E", "E6D2148C", "FF000000"};
     static const char *AC[4] = {"FF1E9BFF", "FFD4AF37", "FFFFFFFF", "FFFF4B4B"};
     std::string label;
     for (size_t i = 0; i < label0.size(); i++) {
@@ -425,11 +427,12 @@ static inline std::string theme_xml(const std::string &label0, int accent, bool 
         label += (isalnum((unsigned char)c) || c == '_' || c == '-') ? c : '-';
     }
     if (label.empty()) label = "Theme";
-    std::string s = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<theme>\n    <format-version>4.0</format-version>\n    <themecolor>" + std::string(1, (char)('0' + (menu == 8 ? 4 : menu))) + "</themecolor>\n    <label>" + label +
+    std::string s = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<theme>\n    <format-version>4.0</format-version>\n    <themecolor>" + std::string(1, (char)('0' + (menu >= 8 ? 4 : menu))) + "</themecolor>\n    <label>" + label +
                     "</label>\n    <fontcolor>#FFFFFFFF</fontcolor>\n    <fontshadowcolor>#FF000000</fontshadowcolor>\n    <focuscolor>#";
     s += AC[accent < 0 || accent > 3 ? 0 : accent];
     s += "</focuscolor>\n    <homescreen-dimmer>#00FFFFFF</homescreen-dimmer>\n    <functionscreen-dimmer>";
-    s += menu == 8 ? "#D9000000" : "#00FFFFFF";
+    s += "#";
+    s += menu == 8 ? "D9000000" : menu > 8 ? LAYER[menu - 9] : "00FFFFFF";
     s += "</functionscreen-dimmer>\n    <titlename-dimmer>#00FFFFFF</titlename-dimmer>\n    <homebgm-enable>";
     s += bgm ? "True" : "False";
     s += "</homebgm-enable>\n</theme>\n";
