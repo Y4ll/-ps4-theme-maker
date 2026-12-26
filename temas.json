@@ -33,5 +33,26 @@
   "summary": "Tema estatico hecho con tu generador",
   "url": "temas/UP0000-CUSA72296_00-XBSR8V0W7PTUC51J.pkg",
   "size": 1900544
+ },
+ {
+  "id": "UP0000-CUSA60001_00-UVTEST0798259997",
+  "name": "PRUEBA UV lenta (1 a 4)",
+  "summary": "Prueba 1: numeros 1-4, uno por segundo",
+  "url": "temas/UP0000-CUSA60001_00-UVTEST0798259997.pkg",
+  "size": 3014656
+ },
+ {
+  "id": "UP0000-CUSA60002_00-UVTEST0798259999",
+  "name": "PRUEBA UV 60fps (64)",
+  "summary": "Prueba 2: atlas 8x8, contador 1-64 a 60 fps (experimental)",
+  "url": "temas/UP0000-CUSA60002_00-UVTEST0798259999.pkg",
+  "size": 6160384
+ },
+ {
+  "id": "UP0000-CUSA60003_00-UVTEST0798260000",
+  "name": "PRUEBA UV 60fps MAX (256)",
+  "summary": "Prueba 3: 4 atlas, contador 1-256 a 60 fps (experimental)",
+  "url": "temas/UP0000-CUSA60003_00-UVTEST0798260000.pkg",
+  "size": 18743296
  }
 ]
