@@ -15,6 +15,7 @@ using imgdec::Img;
 
 struct Opts {
     bool animated = false;
+    int menu = 0;       // color de Ajustes: themecolor 0..7; 8 = casi negro (gris oscuro con capa negra)
     double speed = 0.1;  // segundos por cuadro
     double realSec = 0;  // >0: el tema debe durar esto (segundos); se ignora speed
     int darken = 0;      // 0-60 %
@@ -415,7 +416,8 @@ static inline Bytes make_sfo(const std::string &title, const std::string &cid, c
     return o;
 }
 
-static inline std::string theme_xml(const std::string &label0, int accent, bool bgm) {
+static inline std::string theme_xml(const std::string &label0, int accent, bool bgm, int menu = 0) {
+    if (menu < 0 || menu > 8) menu = 0;
     static const char *AC[4] = {"FF1E9BFF", "FFD4AF37", "FFFFFFFF", "FFFF4B4B"};
     std::string label;
     for (size_t i = 0; i < label0.size(); i++) {
@@ -423,10 +425,12 @@ static inline std::string theme_xml(const std::string &label0, int accent, bool 
         label += (isalnum((unsigned char)c) || c == '_' || c == '-') ? c : '-';
     }
     if (label.empty()) label = "Theme";
-    std::string s = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<theme>\n    <format-version>4.0</format-version>\n    <themecolor>0</themecolor>\n    <label>" + label +
+    std::string s = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<theme>\n    <format-version>4.0</format-version>\n    <themecolor>" + std::string(1, (char)('0' + (menu == 8 ? 4 : menu))) + "</themecolor>\n    <label>" + label +
                     "</label>\n    <fontcolor>#FFFFFFFF</fontcolor>\n    <fontshadowcolor>#FF000000</fontshadowcolor>\n    <focuscolor>#";
     s += AC[accent < 0 || accent > 3 ? 0 : accent];
-    s += "</focuscolor>\n    <homescreen-dimmer>#00FFFFFF</homescreen-dimmer>\n    <functionscreen-dimmer>#00FFFFFF</functionscreen-dimmer>\n    <titlename-dimmer>#00FFFFFF</titlename-dimmer>\n    <homebgm-enable>";
+    s += "</focuscolor>\n    <homescreen-dimmer>#00FFFFFF</homescreen-dimmer>\n    <functionscreen-dimmer>";
+    s += menu == 8 ? "#D9000000" : "#00FFFFFF";
+    s += "</functionscreen-dimmer>\n    <titlename-dimmer>#00FFFFFF</titlename-dimmer>\n    <homebgm-enable>";
     s += bgm ? "True" : "False";
     s += "</homebgm-enable>\n</theme>\n";
     return s;
@@ -567,7 +571,7 @@ static inline bool make_theme(const Bytes &file, const std::string &name, const 
     files.push_back({"texture/preview.png", prevPng});
     files.push_back({"sce_sys/icon0.png", iconPng});
     files.push_back({"sce_sys/pic1.png", bigPng});
-    files.push_back({"theme.xml", str_bytes(theme_xml(name, op.accent, false))});
+    files.push_back({"theme.xml", str_bytes(theme_xml(name, op.accent, false, op.menu))});
 
     // ids
     static const char AL[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";

@@ -508,7 +508,7 @@ static void draw_themes() {
 }
 
 // ---------- crear tema ----------
-#define CR_ROWS 6
+#define CR_ROWS 7
 
 static void short_src(char *out, size_t cap) {
     std::lock_guard<std::mutex> lk(g_crMx);
@@ -517,6 +517,25 @@ static void short_src(char *out, size_t cap) {
         const char *sl = strrchr(g_crUrl, '/');
         snprintf(out, cap, "web: %s", sl ? sl + 1 : g_crUrl);
     } else snprintf(out, cap, "sin elegir");
+}
+
+// Ejemplo de la pantalla de Ajustes con el color elegido
+static void draw_menu_example(int x, int y, int w, int h) {
+    const unsigned char *c = CR_MENU_RGB[g_cr.menu];
+    fill(x - 4, y - 4, w + 8, h + 8, C_ACC);
+    fill(x, y, w, h, RGB(c[0], c[1], c[2]));
+    text(x + 60, y + 36, "Ajustes", 4, C_TEXT);
+    fill(x + 24, y + 96, w - 48, 2, C_TEXT);
+    static const char *IT[5] = {"Accesibilidad", "Gestion de cuentas", "Red", "Notificaciones", "Almacenamiento"};
+    for (int i = 0; i < 5; i++) {
+        int ry = y + 118 + i * 68;
+        fill(x + 150, ry + 8, 36, 36, C_TEXT);
+        text(x + 214, ry + 14, IT[i], 3, C_TEXT);
+        if (i == 1) {  // fila marcada
+            fill(x + 130, ry - 4, w - 260, 3, C_TEXT); fill(x + 130, ry + 58, w - 260, 3, C_TEXT);
+            fill(x + 130, ry - 4, 3, 65, C_TEXT); fill(x + w - 133, ry - 4, 3, 65, C_TEXT);
+        } else fill(x + 214, ry + 58, w - 360, 1, C_DIM);
+    }
 }
 
 static void draw_create() {
@@ -534,16 +553,18 @@ static void draw_create() {
             case 0: snprintf(lb, sizeof(lb), "Modo:  < %s >", CR_MODE[g_cr.mode]); break;
             case 1: snprintf(lb, sizeof(lb), "Oscurecer:  < %s >", CR_DARKEN[g_cr.darken]); break;
             case 2: snprintf(lb, sizeof(lb), "Desenfoque:  < %s >", CR_BLUR[g_cr.blur]); break;
-            case 3: snprintf(lb, sizeof(lb), "Color:  < %s >", CR_ACCENT[g_cr.accent]); break;
-            case 4: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
+            case 3: snprintf(lb, sizeof(lb), "Color de seleccion:  < %s >", CR_ACCENT[g_cr.accent]); break;
+            case 4: snprintf(lb, sizeof(lb), "Color del menu:  < %s >", CR_MENU[g_cr.menu]); break;
+            case 5: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
             default: snprintf(lb, sizeof(lb), "CREAR TEMA"); break;
         }
-        uint32_t col = off ? C_DIM : (i == 5 ? C_ACC : (sel ? C_TEXT : C_DIM));
+        uint32_t col = off ? C_DIM : (i == 6 ? C_ACC : (sel ? C_TEXT : C_DIM));
         text(x + 36, ry + 20, lb, 3, col, 36);
     }
     int px = 880, py = 200, pw = 960, ph = 540;
-    draw_preview_box(px, py, pw, ph);
-    text(px + 24, py + ph - 48, "Vista previa (ilustrativa)", 2, C_DIM);
+    if (g_sel == 4) draw_menu_example(px, py, pw, ph);
+    else draw_preview_box(px, py, pw, ph);
+    text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? C_TEXT : C_DIM);
     char nm[60], s[200];
     { std::lock_guard<std::mutex> lk(g_crMx); snprintf(nm, sizeof(nm), "%s", g_crName[0] ? g_crName : "(automatico)"); }
     snprintf(s, sizeof(s), "Nombre: %s", nm);
@@ -696,7 +717,7 @@ static void input_menu(uint32_t p) {
         case 0:
         case 1:
             g_scr = S_CREATE;
-            g_sel = g_sel == 1 ? 4 : 0;  // "Foto desde iPhone" cae en la fila del fondo
+            g_sel = g_sel == 1 ? 5 : 0;  // "Foto desde iPhone" cae en la fila del fondo
             cs_start();
             break;
         case 2:
@@ -742,6 +763,7 @@ static void input_create(uint32_t p) {
             case 1: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
             case 2: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
             case 3: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
+            case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 8); break;
         }
     }
     if (p & BTN_CIRCLE) { cs_stop(); g_scr = S_MENU; g_sel = 0; return; }
@@ -752,13 +774,14 @@ static void input_create(uint32_t p) {
     }
     if (p & BTN_L3) { check_app_update(); return; }
     if (p & BTN_CROSS) {
-        if (g_sel == 4) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
-        else if (g_sel == 5) cr_begin();
-        else if (g_sel < 4) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
+        if (g_sel == 5) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
+        else if (g_sel == 6) cr_begin();
+        else if (g_sel < 5) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
             case 0: g_cr.mode = (g_cr.mode + dd) % 2; break;
             case 1: g_cr.darken = (g_cr.darken + dd) % 4; break;
             case 2: g_cr.blur = (g_cr.blur + dd) % 4; break;
             case 3: g_cr.accent = (g_cr.accent + dd) % 4; break;
+            case 4: g_cr.menu = (g_cr.menu + dd) % 9; break;
         } }
     }
 }
@@ -783,7 +806,7 @@ static void input_wallres(uint32_t p) {
         int pick = g_sel;
         wp_choose(pick);
         g_scr = S_CREATE;
-        g_sel = 5;  // listo para CREAR TEMA
+        g_sel = 6;  // listo para CREAR TEMA
         cs_start();
         set_status(C_OK, "Fondo elegido: wallhaven %s. Ajusta las opciones y pulsa CREAR TEMA.", g_wp[pick].id);
     }

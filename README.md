@@ -100,3 +100,6 @@ Icono de la app con la foto elegida.
 
 ## v1.25 - un solo modo animado
 960x544, 64 cuadros (2.7 s) que van y regresan. Se quitan "Foto viva", los otros modos animados y la opcion de duracion.
+
+## v1.26 - color del menu
+Opcion para el color de la pantalla de Ajustes (themecolor 0-7 y "casi negro") con ejemplo en la app. Sin probar en consola.

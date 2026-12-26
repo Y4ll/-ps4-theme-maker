@@ -27,8 +27,11 @@
 #define CR_WAIT_MS (20L * 60L * 1000L)      // cuanto espera a que GitHub termine el tema
 
 // ---------- opciones (se cambian con el mando) ----------
-struct CrOpts { int mode, speed, darken, blur, accent; };
-static CrOpts g_cr = {0, 1, 0, 0, 0};
+struct CrOpts { int mode, speed, darken, blur, accent, menu; };
+static CrOpts g_cr = {0, 1, 0, 0, 0, 0};
+// color de la pantalla de Ajustes (themecolor 0..7 de Sony, mas "casi negro"). Los RGB son aproximados, para la vista previa.
+static const char *CR_MENU[9] = {"Azul (normal)", "Rosa", "Rojo", "Azul marino", "Gris oscuro", "Dorado", "Celeste acero", "Morado", "Casi negro"};
+static const unsigned char CR_MENU_RGB[9][3] = {{16, 40, 200}, {196, 60, 128}, {164, 24, 34}, {14, 26, 84}, {54, 56, 62}, {158, 120, 36}, {98, 128, 176}, {98, 42, 158}, {8, 8, 11}};
 static const char *CR_MODE[2] = {"Normal", "Animado (960x544, ida y vuelta)"};
 static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
@@ -273,6 +276,7 @@ static void cr_worker() {
     op.darken = CR_DARKEN_V[J.o.darken];
     op.blur = CR_BLUR_V[J.o.blur];
     op.accent = J.o.accent;
+    op.menu = J.o.menu;
     if (videoPath[0]) {
         op.videoPath = videoPath;
         op.cancel = []() { return g_crCancel.load() != 0; };
