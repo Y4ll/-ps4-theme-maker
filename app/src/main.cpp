@@ -770,7 +770,7 @@ static void draw_create() {
             case 3: snprintf(lb, sizeof(lb), "Color de seleccion:  < %s >", CR_ACCENT[g_cr.accent]); break;
             case 4: snprintf(lb, sizeof(lb), "Menu:  < %s >", CR_MENU[g_cr.menu]); break;
             case 5: snprintf(lb, sizeof(lb), "Iconos:  < %s >", IC_PACK[g_cr.icons]); break;
-            case 6: snprintf(lb, sizeof(lb), "Fondo:  %.26s", src); break;
+            case 6: snprintf(lb, sizeof(lb), "Fondo:  %.20s", src); break;
             case 7: {
                 std::lock_guard<std::mutex> lk(g_crMx);
                 snprintf(lb, sizeof(lb), "Nombre:  %s", g_crName[0] ? g_crName : "(automatico)");
@@ -782,10 +782,11 @@ static void draw_create() {
         text(x + 36, ry + 20, lb, 3, col, 36);
     }
     int px = 880, py = 200, pw = 960, ph = 540;
+    bool theme = false;
     if (g_sel == 4) draw_menu_example(px, py, pw, ph);
-    else if (g_sel == 5 || (g_sel != 4 && g_crUrl[0] && !strcmp(g_crUrl, g_chosenUrl))) draw_icons_example(px, py, pw, ph);
+    else if (g_sel == 5 || g_crFile[0] || (g_crUrl[0] && !strcmp(g_crUrl, g_chosenUrl))) draw_icons_example(px, py, pw, ph), theme = true;
     else draw_preview_box(px, py, pw, ph);
-    if (g_sel == 5) text(px + 24, py + ph - 32, "Asi quedarian (aproximado)", 2, ic_light() ? RGB(40, 40, 50) : C_TEXT);
+    if (theme) text(px + 24, py + ph - 32, "Asi quedaria el tema (aproximado)", 2, ic_light() ? RGB(40, 40, 50) : C_TEXT);
     else text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? (g_cr.menu == 17 ? RGB(128, 128, 128) : C_TEXT) : C_DIM);
     char s[200];
     snprintf(s, sizeof(s), "Iconos subidos desde el iPhone: %d", ic_count());

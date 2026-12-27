@@ -132,3 +132,6 @@ Juego nuevo de iconos (simbolos de Phosphor, ver CREDITS.md). Sin probar en cons
 
 ## v1.35 - Demonio y vista previa de fondos
 Juego de iconos Demonio, 24 categorias de fondos y vista previa del tema al elegir fondo. Sin probar en consola.
+
+## v1.36
+La vista previa del tema sale en todas las filas al elegir fondo.
