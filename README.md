@@ -120,3 +120,6 @@ v1.30: color de menu "Blanco total" (sin probar).
 
 ## v1.31 - nombre del tema
 Fila "Nombre" con teclado en pantalla. Sin probar en consola.
+
+## v1.32 - teclado y raton USB
+Menu > "Teclado y raton". Sin probar en consola.

@@ -441,8 +441,12 @@ static void draw_preview_box(int x, int y, int w, int h) {
     }
 }
 
-#define MENU_N 8
-static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Foto desde iPhone", "Buscar fondos", "Mis temas", "Temas animados", "Estilo", "Buscar actualizacion", "Acerca de"};
+static bool g_usbOn = false;
+static char g_usbDiag[80] = "";
+static int g_mx = SCREEN_W / 2, g_my = SCREEN_H / 2, g_mshow = 0;
+
+#define MENU_N 9
+static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Foto desde iPhone", "Buscar fondos", "Mis temas", "Temas animados", "Estilo", "Buscar actualizacion", "Teclado y raton", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
     "Crea un tema normal o animado con tu foto, GIF o video. Eliges modo, velocidad, oscurecer, desenfoque y color. Se crea aqui mismo en la PS4, sin GitHub.",
     "Sube una foto, GIF o video desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
@@ -451,6 +455,7 @@ static const char *MENU_DESC[MENU_N] = {
     "Solo los temas animados (GIF/video) hechos con el generador. Baja el PKG a /data/pkg; instalalo con Package Installer y aplicalo a mano en Ajustes > Temas.",
     "Cambia los colores de la app. X para alternar entre los estilos.",
     "Mira GitHub por una version nueva de Theme Studio. Tambien con L3. Una segunda pulsacion baja el PKG a /data/pkg.",
+    "Activa un teclado y un raton USB conectados a la PS4. Clic izquierdo elige, clic derecho vuelve, la rueda sube y baja. Se apaga al cerrar la app.",
     "Version, repo y como se instala un tema.",
 };
 
@@ -468,6 +473,7 @@ static void draw_menu() {
         }
         char lb[96];
         if (i == 5) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
+        else if (i == 7) snprintf(lb, sizeof(lb), "Teclado y raton: %s", g_usbOn ? "Si" : "No");
         else snprintf(lb, sizeof(lb), "%s", MENU_LABEL[i]);
         text(x + 36, ry + 18, lb, 3, sel ? C_TEXT : C_DIM, 26);
     }
@@ -475,6 +481,7 @@ static void draw_menu() {
     draw_preview_box(px, py, pw, ph);
     text(px + 24, py + ph - 48, "Vista previa", 2, C_DIM);
     wrap_text(px, py + ph + 36, MENU_DESC[g_sel], 58, 2, C_TEXT, 4);
+    if (g_usbOn && g_sel == 7) text(px, py + ph + 200, g_usbDiag, 2, C_ACC, 58);
     draw_footer("Arriba/Abajo: mover   X: elegir   L3: buscar actualizacion");
 }
 
@@ -843,6 +850,90 @@ static void draw_busy() {
     }
 }
 
+static int clampi(int v, int lo, int hi);
+// ---------- teclado y raton USB ----------
+// fila bajo el puntero (-1 = ninguna)
+static int list_row(int y0, int step, int n) {
+    if (g_mx < 80 || g_mx >= 800 || g_my < y0) return -1;
+    int i = (g_my - y0) / step;
+    return (i < n && (g_my - y0) % step < step - 8) ? i : -1;
+}
+static int mouse_hit() {
+    if (g_scr == S_MENU) return list_row(200, 84, MENU_N);
+    if (g_scr == S_CREATE) return list_row(200, 76, CR_ROWS);
+    if (g_scr == S_WALLCAT) return list_row(200, 60, WP_NCATS);
+    if (g_scr == S_WALLRES) { int i = list_row(200, 72, 9); return i >= 0 && g_top + i < g_wpN ? g_top + i : -1; }
+    if (g_scr == S_THEMES) { int i = list_row(210, 72, 9); return i >= 0 && g_top + i < g_themeN ? g_top + i : -1; }
+    if (g_scr == S_NAME) {
+        for (int i = 0; i < KB_N; i++) {
+            int x = i < KB_CHARS ? 360 + (i % KB_COLS) * 120 : 360 + (i - KB_CHARS) * 400;
+            int y = i < KB_CHARS ? 340 + (i / KB_COLS) * 110 : 780;
+            int w = i < KB_CHARS ? 108 : 388;
+            if (g_mx >= x && g_mx < x + w && g_my >= y && g_my < y + 96) return i;
+        }
+    }
+    return -1;
+}
+// letra de una tecla (codigo HID, distribucion inglesa); 0 = no es una letra
+static char usb_char(int k, bool shift, bool caps) {
+    if (k >= 4 && k <= 29) return (char)(((shift != caps) ? 'A' : 'a') + k - 4);
+    if (k >= 30 && k <= 38) return shift && k == 30 ? '!' : (char)('1' + k - 30);
+    if (k == 39 || k == 98) return '0';
+    if (k >= 89 && k <= 97) return (char)('1' + k - 89);
+    if (k == 44) return ' ';
+    if (k == 45) return shift ? '_' : '-';
+    if (k == 55 || k == 99) return '.';
+    return 0;
+}
+static uint32_t usb_input(uint32_t p) {
+    if (!g_usbOn) return p;
+    static uint32_t prevBtn = 0;
+    static uint16_t prevKeys[32];
+    static int prevN = 0, held = 0, wheelAcc = 0;
+    PlatUsb u;
+    plat_usb_read(&u);
+    if (u.dx || u.dy || u.mbuttons || u.wheel) g_mshow = 600;
+    if (p) g_mshow = 0;
+    g_mx = clampi(g_mx + u.dx * 3 / 2, 0, SCREEN_W - 1);
+    g_my = clampi(g_my + u.dy * 3 / 2, 0, SCREEN_H - 1);
+    uint32_t click = u.mbuttons & ~prevBtn;
+    prevBtn = u.mbuttons;
+    int hit = mouse_hit();
+    if ((u.dx || u.dy) && hit >= 0) g_sel = hit;
+    if ((click & 1) && hit >= 0) { g_sel = hit; p |= BTN_CROSS; }
+    if (click & 2) p |= BTN_CIRCLE;
+    wheelAcc += u.wheel;
+    if (wheelAcc > 0) { p |= BTN_UP; wheelAcc = 0; }
+    else if (wheelAcc < 0) { p |= BTN_DOWN; wheelAcc = 0; }
+    bool shift = (u.mods & (2 | 32)) != 0, caps = (u.locks & 2) != 0, any = false;
+    for (int i = 0; i < u.nkeys; i++) {
+        int k = u.keys[i];
+        bool old = false;
+        for (int j = 0; j < prevN; j++) old = old || prevKeys[j] == k;
+        // flechas y borrar se repiten si se dejan apretadas
+        bool repeat = old && (k == 42 || (k >= 79 && k <= 82)) && held > 24 && held % 4 == 0;
+        if (old) any = true;
+        if (old && !repeat) continue;
+        if (k == 82) p |= BTN_UP;
+        else if (k == 81) p |= BTN_DOWN;
+        else if (k == 80) p |= BTN_LEFT;
+        else if (k == 79) p |= BTN_RIGHT;
+        else if (g_scr == S_NAME) {
+            size_t len = strlen(g_kbName);
+            char c = usb_char(k, shift, caps);
+            if (k == 40 || k == 88) kb_close(true);
+            else if (k == 41) kb_close(false);
+            else if (k == 42) { if (len) g_kbName[len - 1] = 0; }
+            else if (c && len + 1 < sizeof(g_kbName)) { g_kbName[len] = c; g_kbName[len + 1] = 0; }
+        } else if (k == 40 || k == 88) p |= BTN_CROSS;
+        else if (k == 41 || k == 42) p |= BTN_CIRCLE;
+    }
+    held = any ? held + 1 : 0;
+    prevN = u.nkeys;
+    memcpy(prevKeys, u.keys, sizeof(prevKeys));
+    return p;
+}
+
 static void render() {
     gfx_begin();
     if (g_bgStyle != g_style) build_bg();
@@ -856,6 +947,14 @@ static void render() {
     else if (g_scr == S_WALLRES) draw_wallres();
     else draw_menu();
     draw_busy();
+    if (g_usbOn && g_mshow > 0) {  // puntero
+        g_mshow--;
+        for (int i = 0; i < 30; i++) {
+            int w = i < 22 ? i * 2 / 3 + 1 : (30 - i);
+            fill(g_mx - 2, g_my + i, w + 4, 1, RGB(20, 20, 24));
+            if (i > 1 && i < 28) fill(g_mx, g_my + i, w, 1, RGB(255, 255, 255));
+        }
+    }
     plat_present();
 }
 
@@ -914,7 +1013,11 @@ static void input_menu(uint32_t p) {
             set_status(C_OK, "Estilo: %s", STYLE_NAME[g_style]);
             break;
         case 6: check_app_update(); break;
-        case 7: g_scr = S_ABOUT; break;
+        case 7:
+            g_usbOn = !g_usbOn;
+            if (g_usbOn) plat_usb_open(g_usbDiag, sizeof(g_usbDiag));
+            break;
+        case 8: g_scr = S_ABOUT; break;
     }
 }
 
@@ -1025,7 +1128,7 @@ int main(void) {
     if (!g_active) g_silent = false;
 
     for (;;) {
-        uint32_t p = poll_input();
+        uint32_t p = usb_input(poll_input());
         job_poll();
         if (g_crReady.load() && !g_active) {  // el tema pedido ya esta en GitHub: bajarlo
             g_crReady = 0;

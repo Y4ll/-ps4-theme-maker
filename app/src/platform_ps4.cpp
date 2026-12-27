@@ -374,3 +374,94 @@ int plat_https_put(const char *url, const char *token, const char *body, long bl
     }
     return (int)status;
 }
+
+// ---------- teclado y raton USB ----------
+// Todo se busca en tiempo de ejecucion: si algo no esta, la app sigue funcionando solo con el mando.
+struct UsbMouseRec { uint64_t time; uint8_t connected; uint8_t pad[3]; uint32_t buttons; int32_t x, y, wheel, tilt; uint8_t reserve[8]; };
+static int (*p_mInit)(void) = NULL;
+static int (*p_mOpen)(int, int, int, void *) = NULL;
+static int (*p_mRead)(int, void *, int) = NULL;
+static int (*p_kInit)(void) = NULL;
+static int (*p_kOpen)(int, int, int, void *) = NULL;
+static int (*p_kRead)(int, void *) = NULL;
+static int g_mouse = -1, g_kbd = -1;
+
+static int usb_module(const char *name) {
+    static const char *DIR[2] = {"/system/common/lib/", "/system/priv/lib/"};
+    for (int i = 0; i < 2; i++) {
+        char p[128];
+        snprintf(p, sizeof(p), "%s%s", DIR[i], name);
+        int m = sceKernelLoadStartModule(p, 0, NULL, 0, 0, 0);
+        if (m >= 0) return m;
+    }
+    return -1;
+}
+
+void plat_usb_open(char *diag, size_t cap) {
+    OrbisUserServiceInitializeParams ip;
+    ip.priority = ORBIS_KERNEL_PRIO_FIFO_LOWEST;
+    sceUserServiceInitialize(&ip);
+    int32_t uid = 0;
+    sceUserServiceGetInitialUser(&uid);
+    int me = 0, ke = 0;
+    if (g_mouse < 0) {
+        sceSysmoduleLoadModule((OrbisSysModule)0x00A9);
+        int m = usb_module("libSceMouse.sprx");
+        if (m < 0 || sceKernelDlsym(m, "sceMouseInit", (void **)&p_mInit) < 0 || sceKernelDlsym(m, "sceMouseOpen", (void **)&p_mOpen) < 0 ||
+            sceKernelDlsym(m, "sceMouseRead", (void **)&p_mRead) < 0 || !p_mInit || !p_mOpen || !p_mRead) me = -1;
+        else {
+            me = p_mInit();
+            uint8_t par[8] = {1, 0, 0, 0, 0, 0, 0, 0};  // 1 = juntar todos los ratones
+            if (me >= 0) { me = p_mOpen(uid, 0, 0, par); if (me >= 0) g_mouse = me; }
+        }
+    }
+    if (g_kbd < 0) {
+        sceSysmoduleLoadModule((OrbisSysModule)0x0106);
+        int m = usb_module("libSceKeyboard.sprx");
+        if (m < 0 || sceKernelDlsym(m, "sceKeyboardInit", (void **)&p_kInit) < 0 || sceKernelDlsym(m, "sceKeyboardOpen", (void **)&p_kOpen) < 0 ||
+            sceKernelDlsym(m, "sceKeyboardReadState", (void **)&p_kRead) < 0 || !p_kInit || !p_kOpen || !p_kRead) ke = -1;
+        else {
+            ke = p_kInit();
+            if (ke >= 0) { ke = p_kOpen(uid, 0, 0, NULL); if (ke >= 0) g_kbd = ke; }
+        }
+    }
+    char a[24], b[24];
+    if (g_mouse >= 0) snprintf(a, sizeof(a), "listo"); else snprintf(a, sizeof(a), "error %08X", (unsigned)me);
+    if (g_kbd >= 0) snprintf(b, sizeof(b), "listo"); else snprintf(b, sizeof(b), "error %08X", (unsigned)ke);
+    snprintf(diag, cap, "Raton: %s   Teclado: %s", a, b);
+}
+
+void plat_usb_read(PlatUsb *u) {
+    static uint32_t held = 0;
+    memset(u, 0, sizeof(*u));
+    if (g_mouse >= 0) {
+        static UsbMouseRec rec[64];
+        int n = p_mRead(g_mouse, rec, 16);
+        for (int i = 0; i < n && i < 16; i++) {
+            if (!rec[i].connected) { held = 0; continue; }
+            u->dx += rec[i].x;
+            u->dy += rec[i].y;
+            u->wheel += rec[i].wheel;
+            held = rec[i].buttons;
+            u->mbuttons |= held;  // no perder un clic corto entre dos cuadros
+        }
+        u->mbuttons |= held;
+    }
+    if (g_kbd >= 0) {
+        static union { uint8_t raw[512]; uint32_t align; } k;
+        memset(k.raw, 0, sizeof(k.raw));
+        if (p_kRead(g_kbd, k.raw) == 0) {
+            // timestamp(4) relleno(12) unk(4) nkeys(4) locks(4) mods(4) keycodes[32]
+            int32_t nk;
+            memcpy(&nk, k.raw + 20, 4);
+            memcpy(&u->locks, k.raw + 24, 4);
+            memcpy(&u->mods, k.raw + 28, 4);
+            if (nk < 0 || nk > 32) nk = 0;
+            for (int i = 0; i < nk; i++) {
+                uint16_t c;
+                memcpy(&c, k.raw + 32 + i * 2, 2);
+                if (c) u->keys[u->nkeys++] = c;
+            }
+        }
+    }
+}

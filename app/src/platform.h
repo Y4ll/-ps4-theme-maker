@@ -27,6 +27,17 @@ enum {
 };
 
 bool plat_init();
+
+// Teclado y raton USB (solo se cargan si el usuario activa el modo)
+struct PlatUsb {
+    int dx, dy, wheel;
+    uint32_t mbuttons;        // 1 = izquierdo, 2 = derecho
+    uint16_t keys[32];        // teclas pulsadas ahora (codigos HID)
+    int nkeys;
+    uint32_t mods, locks;     // shift = 2|32, caps = 2 en locks
+};
+void plat_usb_open(char *diag, size_t cap);  // abre los dos; en diag queda el resultado
+void plat_usb_read(PlatUsb *u);
 uint32_t plat_buttons();          // botones mantenidos ahora mismo
 uint32_t *plat_framebuffer();     // buffer de dibujo actual, SCREEN_W*SCREEN_H, 0x80RRGGBB
 void plat_present();              // muestra el buffer y espera al vsync

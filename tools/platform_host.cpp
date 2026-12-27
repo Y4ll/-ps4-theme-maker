@@ -41,10 +41,14 @@ static uint32_t parse_mask(const std::string &s) {
     return m;
 }
 
+static PlatUsb g_usb = {};
 static void apply_due() {
     while (g_next < g_steps.size() && g_steps[g_next].frame <= g_frame) {
         const Step &s = g_steps[g_next];
         if (s.cmd == "hold") g_mask = parse_mask(s.arg);
+        else if (s.cmd == "move") sscanf(s.arg.c_str(), "%d:%d", &g_usb.dx, &g_usb.dy);
+        else if (s.cmd == "btn") g_usb.mbuttons = atoi(s.arg.c_str());
+        else if (s.cmd == "key") { g_usb.keys[0] = (uint16_t)atoi(s.arg.c_str()); g_usb.nkeys = g_usb.keys[0] ? 1 : 0; }
         else if (s.cmd == "shot") {
             const char *out = getenv("MCSTORE_OUT");
             std::string path = std::string(out ? out : ".") + "/" + s.arg + ".ppm";
@@ -78,6 +82,12 @@ bool plat_init() {
 }
 
 uint32_t plat_buttons() { apply_due(); return g_mask; }
+void plat_usb_open(char *diag, size_t cap) { snprintf(diag, cap, "Raton: listo   Teclado: listo"); }
+void plat_usb_read(PlatUsb *u) {
+    apply_due();
+    *u = g_usb;
+    g_usb.dx = g_usb.dy = g_usb.wheel = 0;
+}
 uint32_t *plat_framebuffer() { return g_fbs[g_cur]; }
 void plat_present() {
     apply_due();
