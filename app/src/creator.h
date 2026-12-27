@@ -81,11 +81,45 @@ static void ic_load(std::vector<std::pair<std::string, std::vector<uint8_t> > > 
 }
 
 // ---------- opciones (se cambian con el mando) ----------
-struct CrOpts { int mode, speed, darken, blur, accent, menu; };
+// juegos de iconos: 0 = los que se subieron desde el iPhone, 1 y 2 = incluidos en la app, 3 = los de la PS4
+static const char *IC_PACK[4] = {"Mis iconos", "Negros metal", "Blancos", "Los de la PS4"};
+static std::atomic<int> g_icGen(0);  // cambia al subir o borrar iconos
+typedef std::vector<std::pair<std::string, std::vector<uint8_t> > > IcFiles;
+static IcFiles g_icPacks[2];
+static std::vector<uint8_t> ic_read(const char *p) {
+    std::vector<uint8_t> d;
+    FILE *f = fopen(p, "rb");
+    if (!f) return d;
+    uint8_t b[8192];
+    size_t r;
+    while ((r = fread(b, 1, sizeof(b), f)) > 0 && d.size() < 2000000) d.insert(d.end(), b, b + r);
+    fclose(f);
+    return d;
+}
+// se llama antes de salir del sandbox: despues /app0 puede no estar
+static void ic_preload() {
+    static const char *DIR[2] = {"negro", "blanco"};
+    const char *base = getenv("TS_ASSETS");
+    if (!base) base = "/app0/Media";
+    std::vector<std::string> v = ic_keys();
+    for (int k = 0; k < 2; k++)
+        for (size_t i = 0; i < v.size(); i++) {
+            char p[400], path[80];
+            snprintf(p, sizeof(p), "%s/%s_%s.png", base, DIR[k], v[i].c_str());
+            std::vector<uint8_t> d = ic_read(p);
+            if (d.size() > 8 && ic_path(v[i].c_str(), path, sizeof(path))) g_icPacks[k].push_back({path, d});
+        }
+}
+static void ic_files(int pack, IcFiles &out) {
+    if (pack == 0) ic_load(out);
+    else if (pack == 1 || pack == 2) out = g_icPacks[pack - 1];
+}
+
+struct CrOpts { int mode, speed, darken, blur, accent, menu, icons; };
 static CrOpts g_cr = {0, 1, 0, 0, 0, 0};
 // color de la pantalla de Ajustes (themecolor 0..7 de Sony, mas "casi negro"). Los RGB son aproximados, para la vista previa.
-static const char *CR_MENU[17] = {"Azul (normal)", "Rosa", "Rojo", "Azul marino", "Gris oscuro", "Dorado", "Celeste acero", "Morado", "Casi negro", "Verde", "Verde oscuro", "Turquesa", "Naranja", "Vino", "Cafe", "Fucsia", "Negro total"};
-static const unsigned char CR_MENU_RGB[17][3] = {{16, 40, 200}, {196, 60, 128}, {164, 24, 34}, {14, 26, 84}, {54, 56, 62}, {158, 120, 36}, {98, 128, 176}, {98, 42, 158}, {8, 8, 11}, {18, 140, 70}, {10, 70, 40}, {0, 140, 150}, {220, 100, 20}, {100, 16, 40}, {90, 55, 30}, {210, 20, 140}, {0, 0, 0}};
+static const char *CR_MENU[18] = {"Azul (normal)", "Rosa", "Rojo", "Azul marino", "Gris oscuro", "Dorado", "Celeste acero", "Morado", "Casi negro", "Verde", "Verde oscuro", "Turquesa", "Naranja", "Vino", "Cafe", "Fucsia", "Negro total", "Blanco total"};
+static const unsigned char CR_MENU_RGB[18][3] = {{16, 40, 200}, {196, 60, 128}, {164, 24, 34}, {14, 26, 84}, {54, 56, 62}, {158, 120, 36}, {98, 128, 176}, {98, 42, 158}, {8, 8, 11}, {18, 140, 70}, {10, 70, 40}, {0, 140, 150}, {220, 100, 20}, {100, 16, 40}, {90, 55, 30}, {210, 20, 140}, {0, 0, 0}, {255, 255, 255}};
 static const char *CR_MODE[2] = {"Normal", "Animado (960x544, ida y vuelta)"};
 static const double CR_DUR_V[6] = {2, 3, 4, 6, 10, 0};  // segundos de video que se usan (0 = todo)
 static const char *CR_SPEED[5] = {"60 fps", "Rapido", "Medio", "Lento", "Como el original"};
@@ -346,7 +380,7 @@ static void cr_worker() {
     char out[300];
     snprintf(out, sizeof(out), "%s/Tema-%s.pkg", PKG_DIR, base);
     std::string e2;
-    ic_load(op.extra);
+    ic_files(J.o.icons, op.extra);
     bool ok = ithm::make_theme(data, J.name, op, out, [](const char *m) { cr_msg(1, "%s", m); }, e2, NULL, frames.empty() ? NULL : &frames);
     if (videoPath[0] && ok) remove(videoPath);  // el video pesa mucho: se borra al terminar bien
     if (!ok) { cr_msg(4, "%s", e2.c_str()); return; }
@@ -615,6 +649,7 @@ static void cs_client(int fd) {
         }
     } else if (!strncmp(buf, "PUT /iconos-borrar", 18)) {
         ic_clear();
+        g_icGen++;
         cs_reply(fd, 200, "text/plain", "ok", 2);
         cr_msg(-1, "%s", "Iconos propios borrados.");
     } else if (!strncmp(buf, "PUT /icono?n=", 13)) {
@@ -638,7 +673,7 @@ static void cs_client(int fd) {
             FILE *fp = got == clen && !memcmp(&d[0], "\x89PNG", 4) ? fopen(fin, "wb") : NULL;
             bool ok = fp && fwrite(&d[0], 1, d.size(), fp) == d.size();
             if (fp) fclose(fp);
-            if (ok) { cs_reply(fd, 200, "text/plain", "ok", 2); cr_msg(-1, "%s", "Icono propio recibido."); }
+            if (ok) { g_icGen++; cs_reply(fd, 200, "text/plain", "ok", 2); cr_msg(-1, "%s", "Icono propio recibido."); }
             else { remove(fin); cs_reply(fd, 500, "text/plain", "no se pudo guardar", 18); }
         }
     } else if (!strncmp(buf, "PUT /up?name=", 13)) {

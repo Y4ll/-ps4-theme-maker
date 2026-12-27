@@ -508,7 +508,7 @@ static void draw_themes() {
 }
 
 // ---------- crear tema ----------
-#define CR_ROWS 7
+#define CR_ROWS 8
 
 static void short_src(char *out, size_t cap) {
     std::lock_guard<std::mutex> lk(g_crMx);
@@ -522,19 +522,107 @@ static void short_src(char *out, size_t cap) {
 // Ejemplo de la pantalla de Ajustes con el color elegido
 static void draw_menu_example(int x, int y, int w, int h) {
     const unsigned char *c = CR_MENU_RGB[g_cr.menu];
+    const uint32_t tc = g_cr.menu == 17 ? RGB(128, 128, 128) : C_TEXT;
     fill(x - 4, y - 4, w + 8, h + 8, C_ACC);
     fill(x, y, w, h, RGB(c[0], c[1], c[2]));
-    text(x + 60, y + 36, "Ajustes", 4, C_TEXT);
-    fill(x + 24, y + 96, w - 48, 2, C_TEXT);
+    text(x + 60, y + 36, "Ajustes", 4, tc);
+    fill(x + 24, y + 96, w - 48, 2, tc);
     static const char *IT[5] = {"Accesibilidad", "Gestion de cuentas", "Red", "Notificaciones", "Almacenamiento"};
     for (int i = 0; i < 5; i++) {
         int ry = y + 118 + i * 68;
-        fill(x + 150, ry + 8, 36, 36, C_TEXT);
-        text(x + 214, ry + 14, IT[i], 3, C_TEXT);
+        fill(x + 150, ry + 8, 36, 36, tc);
+        text(x + 214, ry + 14, IT[i], 3, tc);
         if (i == 1) {  // fila marcada
-            fill(x + 130, ry - 4, w - 260, 3, C_TEXT); fill(x + 130, ry + 58, w - 260, 3, C_TEXT);
-            fill(x + 130, ry - 4, 3, 65, C_TEXT); fill(x + w - 133, ry - 4, 3, 65, C_TEXT);
+            fill(x + 130, ry - 4, w - 260, 3, tc); fill(x + 130, ry + 58, w - 260, 3, tc);
+            fill(x + 130, ry - 4, 3, 65, tc); fill(x + w - 133, ry - 4, 3, 65, tc);
         } else fill(x + 214, ry + 58, w - 360, 1, C_DIM);
+    }
+}
+
+// Vista previa: como quedan los iconos en el menu de la PS4
+struct IcThumb { int w, h; std::vector<uint32_t> px; std::vector<uint8_t> al; };
+static IcThumb ic_thumb(const std::vector<uint8_t> &data, int w, int h, bool crop) {
+    IcThumb t;
+    t.w = w; t.h = h;
+    imgdec::Img im;
+    std::string err;
+    if (data.size() < 8 || !imgdec::decode_any(data.data(), data.size(), im, err) || im.w < 1 || im.h < 1) { t.w = t.h = 0; return t; }
+    t.px.resize((size_t)w * h);
+    t.al.resize((size_t)w * h, 255);
+    int cw = im.w, ch = im.h;
+    if (crop) { if (cw * h > ch * w) cw = ch * w / h; else ch = cw * h / w; }
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            size_t s = (size_t)((im.h - ch) / 2 + y * ch / h) * im.w + (im.w - cw) / 2 + x * cw / w;
+            const uint8_t *p = &im.px[s * 3];
+            t.px[(size_t)y * w + x] = RGB(p[0], p[1], p[2]);
+            if (!im.al.empty()) t.al[(size_t)y * w + x] = im.al[s];
+        }
+    return t;
+}
+static void ic_blend(int x0, int y0, const IcThumb &t) {
+    for (int y = 0; y < t.h; y++)
+        for (int x = 0; x < t.w; x++) {
+            int a = t.al[(size_t)y * t.w + x], X = x0 + x, Y = y0 + y;
+            if (!a || X < 0 || X >= SCREEN_W || Y < 0 || Y >= SCREEN_H) continue;
+            uint32_t s = t.px[(size_t)y * t.w + x], &d = FB[(size_t)Y * SCREEN_W + X];
+            if (a == 255) { d = s; continue; }
+            int r = ((s >> 16) & 255) + (int)((d >> 16) & 255) * (255 - a) / 255;  // s ya viene multiplicado
+            int g = ((s >> 8) & 255) + (int)((d >> 8) & 255) * (255 - a) / 255;
+            int b = (s & 255) + (int)(d & 255) * (255 - a) / 255;
+            d = RGB(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
+        }
+}
+static void draw_icons_example(int x, int y, int w, int h) {
+    static int pack = -1, gen = -1;
+    static std::string bgName = "?";
+    static IcThumb bg, th[19];
+    std::string file;
+    { std::lock_guard<std::mutex> lk(g_crMx); file = g_crFile; }
+    if (file != bgName) {
+        bgName = file;
+        std::vector<uint8_t> d;
+        if (!file.empty()) {
+            char p[400];
+            snprintf(p, sizeof(p), "%s/inputs/%s", plat_data_dir(), file.c_str());
+            FILE *f = fopen(p, "rb");
+            if (f) {
+                uint8_t b[8192];
+                size_t r;
+                while ((r = fread(b, 1, sizeof(b), f)) > 0 && d.size() < 8000000) d.insert(d.end(), b, b + r);
+                fclose(f);
+                if (d.size() >= 8000000) d.clear();
+            }
+        }
+        bg = ic_thumb(d, w, h, true);
+    }
+    if (pack != g_cr.icons || gen != g_icGen.load()) {
+        pack = g_cr.icons;
+        gen = g_icGen.load();
+        IcFiles files;
+        ic_files(pack, files);
+        for (int i = 0; i < 19; i++) {
+            char want[80];
+            if (i < 9) snprintf(want, sizeof(want), "texture/function_icon/%s.png", IC_FUNC[i]);
+            else snprintf(want, sizeof(want), "texture/content_icon/%s.png", IC_CONTENT[i - 9]);
+            th[i] = IcThumb();
+            th[i].w = th[i].h = 0;
+            for (size_t k = 0; k < files.size(); k++)
+                if (files[k].first == want) { th[i] = ic_thumb(files[k].second, i < 9 ? 72 : 150, i < 9 ? 72 : 150, false); break; }
+        }
+    }
+    fill(x - 4, y - 4, w + 8, h + 8, C_ACC);
+    if (bg.w) ic_blend(x, y, bg);
+    else fill(x, y, w, h, g_cr.icons == 2 ? RGB(235, 235, 238) : RGB(14, 18, 34));
+    for (int i = 0; i < 9; i++) {  // barra de arriba
+        int ix = x + 40 + i * 100, iy = y + 24;
+        if (th[i].w) ic_blend(ix, iy, th[i]);
+        else fill(ix + 18, iy + 18, 36, 36, C_DIM);
+    }
+    for (int i = 0; i < 9; i++) {  // cuadros (5 + 4; "disco capa" es una capa, no se muestra)
+        int ix = x + 45 + (i % 5) * 180, iy = y + 140 + (i / 5) * 180;
+        if (th[9 + i].w) ic_blend(ix, iy, th[9 + i]);
+        else { fill(ix, iy, 150, 150, C_PANEL2); text(ix + 40, iy + 66, "PS4", 3, C_DIM); }
     }
 }
 
@@ -555,19 +643,22 @@ static void draw_create() {
             case 2: snprintf(lb, sizeof(lb), "Desenfoque:  < %s >", CR_BLUR[g_cr.blur]); break;
             case 3: snprintf(lb, sizeof(lb), "Color de seleccion:  < %s >", CR_ACCENT[g_cr.accent]); break;
             case 4: snprintf(lb, sizeof(lb), "Menu:  < %s >", CR_MENU[g_cr.menu]); break;
-            case 5: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
+            case 5: snprintf(lb, sizeof(lb), "Iconos:  < %s >", IC_PACK[g_cr.icons]); break;
+            case 6: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
             default: snprintf(lb, sizeof(lb), "CREAR TEMA"); break;
         }
-        uint32_t col = off ? C_DIM : (i == 6 ? C_ACC : (sel ? C_TEXT : C_DIM));
+        uint32_t col = off ? C_DIM : (i == 7 ? C_ACC : (sel ? C_TEXT : C_DIM));
         text(x + 36, ry + 20, lb, 3, col, 36);
     }
     int px = 880, py = 200, pw = 960, ph = 540;
     if (g_sel == 4) draw_menu_example(px, py, pw, ph);
+    else if (g_sel == 5) draw_icons_example(px, py, pw, ph);
     else draw_preview_box(px, py, pw, ph);
-    text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? C_TEXT : C_DIM);
+    if (g_sel == 5) text(px + 24, py + ph - 32, "Asi quedarian (aproximado)", 2, g_cr.icons == 2 ? RGB(40, 40, 50) : C_TEXT);
+    else text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? (g_cr.menu == 17 ? RGB(128, 128, 128) : C_TEXT) : C_DIM);
     char nm[60], s[200];
     { std::lock_guard<std::mutex> lk(g_crMx); snprintf(nm, sizeof(nm), "%s", g_crName[0] ? g_crName : "(automatico)"); }
-    snprintf(s, sizeof(s), "Nombre: %s   |   Iconos propios: %d", nm, ic_count());
+    snprintf(s, sizeof(s), "Nombre: %s   |   Iconos subidos: %d", nm, ic_count());
     text(px, py + ph + 24, s, 2, C_TEXT, 58);
     int port = g_csPort.load();
     if (port) snprintf(s, sizeof(s), "iPhone: abre Safari en http://%s:%d", g_csIp, port);
@@ -717,7 +808,7 @@ static void input_menu(uint32_t p) {
         case 0:
         case 1:
             g_scr = S_CREATE;
-            g_sel = g_sel == 1 ? 5 : 0;  // "Foto desde iPhone" cae en la fila del fondo
+            g_sel = g_sel == 1 ? 6 : 0;  // "Foto desde iPhone" cae en la fila del fondo
             cs_start();
             break;
         case 2:
@@ -763,7 +854,8 @@ static void input_create(uint32_t p) {
             case 1: g_cr.darken = clampi(g_cr.darken + d, 0, 3); break;
             case 2: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
             case 3: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
-            case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 16); break;
+            case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 17); break;
+            case 5: g_cr.icons = clampi(g_cr.icons + d, 0, 3); break;
         }
     }
     if (p & BTN_CIRCLE) { cs_stop(); g_scr = S_MENU; g_sel = 0; return; }
@@ -774,14 +866,15 @@ static void input_create(uint32_t p) {
     }
     if (p & BTN_L3) { check_app_update(); return; }
     if (p & BTN_CROSS) {
-        if (g_sel == 5) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
-        else if (g_sel == 6) cr_begin();
-        else if (g_sel < 5) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
+        if (g_sel == 6) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
+        else if (g_sel == 7) cr_begin();
+        else if (g_sel < 6) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
             case 0: g_cr.mode = (g_cr.mode + dd) % 2; break;
             case 1: g_cr.darken = (g_cr.darken + dd) % 4; break;
             case 2: g_cr.blur = (g_cr.blur + dd) % 4; break;
             case 3: g_cr.accent = (g_cr.accent + dd) % 4; break;
-            case 4: g_cr.menu = (g_cr.menu + dd) % 17; break;
+            case 4: g_cr.menu = (g_cr.menu + dd) % 18; break;
+            case 5: g_cr.icons = (g_cr.icons + dd) % 4; break;
         } }
     }
 }
@@ -806,7 +899,7 @@ static void input_wallres(uint32_t p) {
         int pick = g_sel;
         wp_choose(pick);
         g_scr = S_CREATE;
-        g_sel = 6;  // listo para CREAR TEMA
+        g_sel = 7;  // listo para CREAR TEMA
         cs_start();
         set_status(C_OK, "Fondo elegido: wallhaven %s. Ajusta las opciones y pulsa CREAR TEMA.", g_wp[pick].id);
     }
@@ -833,6 +926,7 @@ static void input_themes(uint32_t p) {
 int main(void) {
     apply_style(0);
     g_statusCol = C_DIM;
+    ic_preload();
     if (!plat_init()) {
         for (;;) plat_sleep_ms(1000);  // sin video no hay nada que mostrar
     }

@@ -12,6 +12,7 @@ namespace imgdec {
 struct Img {
     int w = 0, h = 0;
     std::vector<uint8_t> px;  // RGB, w*h*3
+    std::vector<uint8_t> al;  // alfa (solo PNG); px queda multiplicado por el
 };
 
 // ---------------------------------------------------------------- inflate (zlib)
@@ -190,6 +191,7 @@ static inline bool png_decode(const uint8_t *d, size_t n, Img &o, std::string &e
     o.w = W;
     o.h = H;
     o.px.assign((size_t)W * H * 3, 0);
+    o.al.assign((size_t)W * H, 255);
     for (int y = 0; y < H; y++) {
         const uint8_t *row = &raw[(size_t)y * (stride + 1)];
         int ft = row[0];
@@ -232,6 +234,7 @@ static inline bool png_decode(const uint8_t *d, size_t n, Img &o, std::string &e
                 else { r = v[0]; g = v[1]; b = v[2]; if (ctype == 6) a = v[3]; }
             }
             if (a != 255) { r = r * a / 255; g = g * a / 255; b = b * a / 255; }  // sobre negro
+            o.al[(size_t)y * W + x] = (uint8_t)a;
             dst[x * 3] = (uint8_t)r;
             dst[x * 3 + 1] = (uint8_t)g;
             dst[x * 3 + 2] = (uint8_t)b;

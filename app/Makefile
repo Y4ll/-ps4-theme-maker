@@ -29,7 +29,7 @@ SRCDIR      := src
 INTDIR      := build
 CPPFILES    := $(wildcard $(SRCDIR)/*.cpp)
 OBJS        := $(patsubst $(SRCDIR)/%.cpp,$(INTDIR)/%.o,$(CPPFILES))
-PKGFILES    := eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_module/libc.prx sce_module/libSceFios2.prx Media/jb.prx
+PKGFILES    := eboot.bin sce_sys/param.sfo sce_sys/icon0.png sce_module/libc.prx sce_module/libSceFios2.prx Media/jb.prx $(wildcard Media/*.png)
 
 # Modulos obligatorios del paquete (si faltan, la PS4 dice "los datos de la aplicacion estan danados").
 # Se buscan dentro del toolchain: primero en bin/data/modules y, si no, en cualquier parte.

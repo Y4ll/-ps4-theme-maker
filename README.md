@@ -112,3 +112,8 @@ Desde la pagina del iPhone se pueden poner fotos propias en los iconos del menu 
 
 ## v1.29 - hoja de iconos
 Se puede subir una sola imagen con 18 iconos (4 columnas x 5 filas) y la pagina los recorta. Sin probar en consola.
+
+## v1.30 - elegir iconos en la app
+Fila "Iconos" en Crear tema: Mis iconos / Negros metal / Blancos / Los de la PS4, con vista previa. Sin probar en consola.
+
+v1.30: color de menu "Blanco total" (sin probar).
