@@ -117,3 +117,6 @@ Se puede subir una sola imagen con 18 iconos (4 columnas x 5 filas) y la pagina 
 Fila "Iconos" en Crear tema: Mis iconos / Negros metal / Blancos / Los de la PS4, con vista previa. Sin probar en consola.
 
 v1.30: color de menu "Blanco total" (sin probar).
+
+## v1.31 - nombre del tema
+Fila "Nombre" con teclado en pantalla. Sin probar en consola.

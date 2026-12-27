@@ -49,7 +49,7 @@ static void apply_style(int s) {
 }
 
 // ---------- estado ----------
-enum { S_MENU, S_THEMES, S_ABOUT, S_CREATE, S_WALLCAT, S_WALLRES };
+enum { S_MENU, S_THEMES, S_ABOUT, S_CREATE, S_WALLCAT, S_WALLRES, S_NAME };
 static int g_scr = S_MENU;
 static int g_sel = 0, g_top = 0;
 static char g_status[260] = "";
@@ -508,7 +508,7 @@ static void draw_themes() {
 }
 
 // ---------- crear tema ----------
-#define CR_ROWS 8
+#define CR_ROWS 9
 
 static void short_src(char *out, size_t cap) {
     std::lock_guard<std::mutex> lk(g_crMx);
@@ -626,6 +626,84 @@ static void draw_icons_example(int x, int y, int w, int h) {
     }
 }
 
+// ---------- teclado para el nombre del tema ----------
+#define KB_COLS 10
+#define KB_CHARS 40
+#define KB_N (KB_CHARS + 3)  // + espacio, borrar, listo
+static const char KB_TXT[KB_CHARS + 1] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ-.0123456789_!";
+static char g_kbName[41] = "";
+static int g_kbLower = 0;
+
+static void draw_name() {
+    draw_header("Nombre del tema");
+    fill(360, 200, 1200, 90, C_PANEL2);
+    char s[60];
+    snprintf(s, sizeof(s), "%s_", g_kbName);
+    text(390, 230, s, 4, C_TEXT, 44);
+    for (int i = 0; i < KB_CHARS; i++) {
+        int x = 360 + (i % KB_COLS) * 120, y = 340 + (i / KB_COLS) * 110;
+        fill(x, y, 108, 96, i == g_sel ? C_ACC : C_PANEL);
+        char c = KB_TXT[i];
+        if (g_kbLower && c >= 'A' && c <= 'Z') c = (char)(c + 32);
+        char k[2] = {c, 0};
+        text(x + 38, y + 30, k, 4, i == g_sel ? C_PANEL : C_TEXT);
+    }
+    static const char *B[3] = {"ESPACIO", "BORRAR", "LISTO"};
+    for (int i = 0; i < 3; i++) {
+        int x = 360 + i * 400, y = 340 + 4 * 110;
+        bool sel = g_sel == KB_CHARS + i;
+        fill(x, y, 388, 96, sel ? C_ACC : C_PANEL);
+        text(x + 110, y + 34, B[i], 3, sel ? C_PANEL : C_TEXT);
+    }
+    text(360, 900, "Si lo dejas vacio, el nombre es automatico.", 2, C_DIM);
+    draw_footer("X: escribir   Cuadro: borrar   L1: mayus/minus   Triangulo: vaciar   Circulo: cancelar");
+}
+
+static void kb_open() {
+    std::lock_guard<std::mutex> lk(g_crMx);
+    snprintf(g_kbName, sizeof(g_kbName), "%s", g_crName);
+    g_scr = S_NAME;
+    g_sel = 0;
+}
+static void kb_close(bool save) {
+    if (save) {
+        std::string n = g_kbName;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        while (!n.empty() && n[0] == ' ') n.erase(0, 1);
+        std::lock_guard<std::mutex> lk(g_crMx);
+        snprintf(g_crName, sizeof(g_crName), "%s", n.c_str());
+    }
+    g_scr = S_CREATE;
+    g_sel = 7;
+}
+static void input_name(uint32_t p) {
+    int row = g_sel < KB_CHARS ? g_sel / KB_COLS : 4;
+    int col = g_sel < KB_CHARS ? g_sel % KB_COLS : (g_sel - KB_CHARS) * 4;
+    if (p & (BTN_LEFT | BTN_RIGHT)) {
+        int d = (p & BTN_RIGHT) ? 1 : -1;
+        g_sel = (g_sel + d + KB_N) % KB_N;
+    } else if (p & (BTN_UP | BTN_DOWN)) {
+        row = (row + ((p & BTN_DOWN) ? 1 : 4)) % 5;
+        g_sel = row < 4 ? row * KB_COLS + col : KB_CHARS + (col < 4 ? 0 : col < 7 ? 1 : 2);
+    }
+    size_t len = strlen(g_kbName);
+    char add = 0;
+    bool del = (p & BTN_SQUARE) != 0;
+    if (p & BTN_L1) g_kbLower = !g_kbLower;
+    if (p & BTN_TRIANGLE) { g_kbName[0] = 0; return; }
+    if (p & BTN_CIRCLE) { kb_close(false); return; }
+    if (p & BTN_CROSS) {
+        if (g_sel < KB_CHARS) {
+            add = KB_TXT[g_sel];
+            if (g_kbLower && add >= 'A' && add <= 'Z') add = (char)(add + 32);
+        } else if (g_sel == KB_CHARS) add = ' ';
+        else if (g_sel == KB_CHARS + 1) del = true;
+        else { kb_close(true); return; }
+    }
+    if (del && len) g_kbName[len - 1] = 0;
+    else if (add && len + 1 < sizeof(g_kbName)) { g_kbName[len] = add; g_kbName[len + 1] = 0; }
+}
+
 static void draw_create() {
     draw_header("Crear tema normal o animado");
     int x = 80, y = 200, w = 720, rh = 76;
@@ -645,9 +723,14 @@ static void draw_create() {
             case 4: snprintf(lb, sizeof(lb), "Menu:  < %s >", CR_MENU[g_cr.menu]); break;
             case 5: snprintf(lb, sizeof(lb), "Iconos:  < %s >", IC_PACK[g_cr.icons]); break;
             case 6: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
+            case 7: {
+                std::lock_guard<std::mutex> lk(g_crMx);
+                snprintf(lb, sizeof(lb), "Nombre:  %s", g_crName[0] ? g_crName : "(automatico)");
+                break;
+            }
             default: snprintf(lb, sizeof(lb), "CREAR TEMA"); break;
         }
-        uint32_t col = off ? C_DIM : (i == 7 ? C_ACC : (sel ? C_TEXT : C_DIM));
+        uint32_t col = off ? C_DIM : (i == 8 ? C_ACC : (sel ? C_TEXT : C_DIM));
         text(x + 36, ry + 20, lb, 3, col, 36);
     }
     int px = 880, py = 200, pw = 960, ph = 540;
@@ -656,9 +739,8 @@ static void draw_create() {
     else draw_preview_box(px, py, pw, ph);
     if (g_sel == 5) text(px + 24, py + ph - 32, "Asi quedarian (aproximado)", 2, g_cr.icons == 2 ? RGB(40, 40, 50) : C_TEXT);
     else text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? (g_cr.menu == 17 ? RGB(128, 128, 128) : C_TEXT) : C_DIM);
-    char nm[60], s[200];
-    { std::lock_guard<std::mutex> lk(g_crMx); snprintf(nm, sizeof(nm), "%s", g_crName[0] ? g_crName : "(automatico)"); }
-    snprintf(s, sizeof(s), "Nombre: %s   |   Iconos subidos: %d", nm, ic_count());
+    char s[200];
+    snprintf(s, sizeof(s), "Iconos subidos desde el iPhone: %d", ic_count());
     text(px, py + ph + 24, s, 2, C_TEXT, 58);
     int port = g_csPort.load();
     if (port) snprintf(s, sizeof(s), "iPhone: abre Safari en http://%s:%d", g_csIp, port);
@@ -767,6 +849,7 @@ static void render() {
     if (g_bg) memcpy(FB, g_bg, (size_t)SCREEN_W * SCREEN_H * 4);
     else fill_vgrad(0, 0, SCREEN_W, SCREEN_H, C_BG, C_BG2);
     if (g_scr == S_THEMES) draw_themes();
+    else if (g_scr == S_NAME) draw_name();
     else if (g_scr == S_ABOUT) draw_about();
     else if (g_scr == S_CREATE) draw_create();
     else if (g_scr == S_WALLCAT) draw_wallcat();
@@ -867,7 +950,8 @@ static void input_create(uint32_t p) {
     if (p & BTN_L3) { check_app_update(); return; }
     if (p & BTN_CROSS) {
         if (g_sel == 6) { g_scr = S_WALLCAT; g_sel = g_wpCat; }
-        else if (g_sel == 7) cr_begin();
+        else if (g_sel == 7) kb_open();
+        else if (g_sel == 8) cr_begin();
         else if (g_sel < 6) { int dd = 1; switch (g_sel) {  // X tambien cambia al siguiente valor (y vuelve al primero)
             case 0: g_cr.mode = (g_cr.mode + dd) % 2; break;
             case 1: g_cr.darken = (g_cr.darken + dd) % 4; break;
@@ -899,7 +983,7 @@ static void input_wallres(uint32_t p) {
         int pick = g_sel;
         wp_choose(pick);
         g_scr = S_CREATE;
-        g_sel = 7;  // listo para CREAR TEMA
+        g_sel = 8;  // listo para CREAR TEMA
         cs_start();
         set_status(C_OK, "Fondo elegido: wallhaven %s. Ajusta las opciones y pulsa CREAR TEMA.", g_wp[pick].id);
     }
@@ -954,6 +1038,7 @@ int main(void) {
         else if (g_scr == S_CREATE) input_create(p);
         else if (g_scr == S_WALLCAT) input_wallcat(p);
         else if (g_scr == S_WALLRES) input_wallres(p);
+        else if (g_scr == S_NAME) input_name(p);
         else if (g_scr == S_ABOUT) { if (p & BTN_CIRCLE) g_scr = S_MENU; }
         else input_menu(p);
         render();
