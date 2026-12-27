@@ -123,3 +123,6 @@ Fila "Nombre" con teclado en pantalla. Sin probar en consola.
 
 ## v1.32 - teclado y raton USB
 Menu > "Teclado y raton". Sin probar en consola.
+
+## v1.33 - iconos nuevos
+Iconos redibujados (planos, de linea). Sin probar en consola.

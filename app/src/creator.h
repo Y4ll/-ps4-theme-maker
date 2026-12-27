@@ -82,7 +82,7 @@ static void ic_load(std::vector<std::pair<std::string, std::vector<uint8_t> > > 
 
 // ---------- opciones (se cambian con el mando) ----------
 // juegos de iconos: 0 = los que se subieron desde el iPhone, 1 y 2 = incluidos en la app, 3 = los de la PS4
-static const char *IC_PACK[4] = {"Mis iconos", "Negros metal", "Blancos", "Los de la PS4"};
+static const char *IC_PACK[4] = {"Mis iconos", "Negros", "Blancos", "Los de la PS4"};
 static std::atomic<int> g_icGen(0);  // cambia al subir o borrar iconos
 typedef std::vector<std::pair<std::string, std::vector<uint8_t> > > IcFiles;
 static IcFiles g_icPacks[2];

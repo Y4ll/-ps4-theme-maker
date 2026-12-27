@@ -112,17 +112,17 @@
   "size": 20054016
  },
  {
-  "id": "UP0000-CUSA05568_00-EGYWDXATBFBUC64X",
-  "name": "Negros (iconos metalicos)",
-  "summary": "Fondo de humo negro con 18 iconos metalicos (sin probar)",
-  "url": "temas/UP0000-CUSA05568_00-EGYWDXATBFBUC64X.pkg",
-  "size": 9306112
+  "id": "UP0000-CUSA26645_00-KQ9SPH7RGNU9SRE4",
+  "name": "Negros (iconos de linea)",
+  "summary": "Iconos de linea, fondo oscuro liso (sin probar)",
+  "url": "temas/UP0000-CUSA26645_00-KQ9SPH7RGNU9SRE4.pkg",
+  "size": 3801088
  },
  {
-  "id": "UP0000-CUSA98436_00-WC9SJQ147DF20ZCV",
+  "id": "UP0000-CUSA56687_00-JW931R7436FZVH0K",
   "name": "Blanco total",
-  "summary": "Fondo y menu blancos, iconos en gris claro, sin negro (sin probar)",
-  "url": "temas/UP0000-CUSA98436_00-WC9SJQ147DF20ZCV.pkg",
-  "size": 6291456
+  "summary": "Fondo y menu blancos, iconos de linea en gris, sin negro (sin probar)",
+  "url": "temas/UP0000-CUSA56687_00-JW931R7436FZVH0K.pkg",
+  "size": 5701632
  }
 ]
