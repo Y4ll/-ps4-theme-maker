@@ -126,3 +126,6 @@ Menu > "Teclado y raton". Sin probar en consola.
 
 ## v1.33 - iconos nuevos
 Iconos redibujados (planos, de linea). Sin probar en consola.
+
+## v1.34 - iconos Angel dorado
+Juego nuevo de iconos (simbolos de Phosphor, ver CREDITS.md). Sin probar en consola.

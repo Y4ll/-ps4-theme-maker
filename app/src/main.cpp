@@ -815,6 +815,7 @@ static void draw_about() {
     text(80, y + 330, "3) Ajustes > Temas > Seleccionar tema > Personalizado.", 2, C_TEXT);
     text(80, y + 390, "Es un fpkg: el tema no sobrevive a un reinicio y se aplica a mano.", 2, C_DIM);
     text(80, y + 440, "La app se actualiza como McStore: L3 busca, L3 otra vez baja el PKG.", 2, C_DIM);
+    text(80, y + 490, "Iconos: Phosphor (MIT), phosphoricons.com", 2, C_DIM);
     draw_footer("Circulo: volver");
 }
 
@@ -1041,7 +1042,7 @@ static void input_create(uint32_t p) {
             case 2: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
             case 3: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
             case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 17); break;
-            case 5: g_cr.icons = clampi(g_cr.icons + d, 0, 3); break;
+            case 5: g_cr.icons = clampi(g_cr.icons + d, 0, 4); break;
         }
     }
     if (p & BTN_CIRCLE) { cs_stop(); g_scr = S_MENU; g_sel = 0; return; }
@@ -1061,7 +1062,7 @@ static void input_create(uint32_t p) {
             case 2: g_cr.blur = (g_cr.blur + dd) % 4; break;
             case 3: g_cr.accent = (g_cr.accent + dd) % 4; break;
             case 4: g_cr.menu = (g_cr.menu + dd) % 18; break;
-            case 5: g_cr.icons = (g_cr.icons + dd) % 4; break;
+            case 5: g_cr.icons = (g_cr.icons + dd) % 5; break;
         } }
     }
 }

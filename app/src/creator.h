@@ -82,10 +82,10 @@ static void ic_load(std::vector<std::pair<std::string, std::vector<uint8_t> > > 
 
 // ---------- opciones (se cambian con el mando) ----------
 // juegos de iconos: 0 = los que se subieron desde el iPhone, 1 y 2 = incluidos en la app, 3 = los de la PS4
-static const char *IC_PACK[4] = {"Mis iconos", "Negros", "Blancos", "Los de la PS4"};
+static const char *IC_PACK[5] = {"Mis iconos", "Negros", "Blancos", "Angel dorado", "Los de la PS4"};
 static std::atomic<int> g_icGen(0);  // cambia al subir o borrar iconos
 typedef std::vector<std::pair<std::string, std::vector<uint8_t> > > IcFiles;
-static IcFiles g_icPacks[2];
+static IcFiles g_icPacks[3];
 static std::vector<uint8_t> ic_read(const char *p) {
     std::vector<uint8_t> d;
     FILE *f = fopen(p, "rb");
@@ -98,11 +98,11 @@ static std::vector<uint8_t> ic_read(const char *p) {
 }
 // se llama antes de salir del sandbox: despues /app0 puede no estar
 static void ic_preload() {
-    static const char *DIR[2] = {"negro", "blanco"};
+    static const char *DIR[3] = {"negro", "blanco", "angel"};
     const char *base = getenv("TS_ASSETS");
     if (!base) base = "/app0/Media";
     std::vector<std::string> v = ic_keys();
-    for (int k = 0; k < 2; k++)
+    for (int k = 0; k < 3; k++)
         for (size_t i = 0; i < v.size(); i++) {
             char p[400], path[80];
             snprintf(p, sizeof(p), "%s/%s_%s.png", base, DIR[k], v[i].c_str());
@@ -112,7 +112,7 @@ static void ic_preload() {
 }
 static void ic_files(int pack, IcFiles &out) {
     if (pack == 0) ic_load(out);
-    else if (pack == 1 || pack == 2) out = g_icPacks[pack - 1];
+    else if (pack >= 1 && pack <= 3) out = g_icPacks[pack - 1];
 }
 
 struct CrOpts { int mode, speed, darken, blur, accent, menu, icons; };
