@@ -445,16 +445,13 @@ static bool g_usbOn = false;
 static char g_usbDiag[80] = "";
 static int g_mx = SCREEN_W / 2, g_my = SCREEN_H / 2, g_mshow = 0;
 
-#define MENU_N 9
-static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Foto desde iPhone", "Buscar fondos", "Mis temas", "Temas animados", "Estilo", "Buscar actualizacion", "Teclado y raton", "Acerca de"};
+#define MENU_N 6
+static const char *MENU_LABEL[MENU_N] = {"Crear tema", "Buscar fondos", "Mis temas", "Estilo", "Teclado y raton", "Acerca de"};
 static const char *MENU_DESC[MENU_N] = {
-    "Crea un tema normal o animado con tu foto, GIF o video. Eliges modo, velocidad, oscurecer, desenfoque y color. Se crea aqui mismo en la PS4, sin GitHub.",
-    "Sube una foto, GIF o video desde el iPhone (Safari) a la PS4 por la red wifi, como en McStore. Despues pulsa CREAR TEMA.",
-    "Elige un fondo de pantalla por categoria (Wallhaven) y usalo como tema. Sin vista previa: se ve el codigo y la resolucion.",
+    "Crea un tema normal o animado con tu foto, GIF o video (tambien desde el iPhone). Eliges opciones e iconos y se crea aqui mismo en la PS4.",
+    "Elige un fondo por categoria (Wallhaven) con vista previa de como quedaria el tema.",
     "Lista los temas de tu repo y baja el PKG a /data/pkg. Instalalo con Package Installer; la app borra el PKG al abrirse de nuevo.",
-    "Solo los temas animados (GIF/video) hechos con el generador. Baja el PKG a /data/pkg; instalalo con Package Installer y aplicalo a mano en Ajustes > Temas.",
     "Cambia los colores de la app. X para alternar entre los estilos.",
-    "Mira GitHub por una version nueva de Theme Studio. Tambien con L3. Una segunda pulsacion baja el PKG a /data/pkg.",
     "Activa un teclado y un raton USB conectados a la PS4. Clic izquierdo elige, clic derecho vuelve, la rueda sube y baja. Se apaga al cerrar la app.",
     "Version, repo y como se instala un tema.",
 };
@@ -472,8 +469,8 @@ static void draw_menu() {
             fill(x, ry, w, rh - 10, C_PANEL);
         }
         char lb[96];
-        if (i == 5) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
-        else if (i == 7) snprintf(lb, sizeof(lb), "Teclado y raton: %s", g_usbOn ? "Si" : "No");
+        if (i == 3) snprintf(lb, sizeof(lb), "Estilo: %s", STYLE_NAME[g_style]);
+        else if (i == 4) snprintf(lb, sizeof(lb), "Teclado y raton: %s", g_usbOn ? "Si" : "No");
         else snprintf(lb, sizeof(lb), "%s", MENU_LABEL[i]);
         text(x + 36, ry + 18, lb, 3, sel ? C_TEXT : C_DIM, 26);
     }
@@ -481,7 +478,7 @@ static void draw_menu() {
     draw_preview_box(px, py, pw, ph);
     text(px + 24, py + ph - 48, "Vista previa", 2, C_DIM);
     wrap_text(px, py + ph + 36, MENU_DESC[g_sel], 58, 2, C_TEXT, 4);
-    if (g_usbOn && g_sel == 7) text(px, py + ph + 200, g_usbDiag, 2, C_ACC, 58);
+    if (g_usbOn && g_sel == 4) text(px, py + ph + 200, g_usbDiag, 2, C_ACC, 58);
     draw_footer("Arriba/Abajo: mover   X: elegir   L3: buscar actualizacion");
 }
 
@@ -1034,36 +1031,32 @@ static void input_menu(uint32_t p) {
     if (!(p & BTN_CROSS)) return;
     switch (g_sel) {
         case 0:
-        case 1:
             g_scr = S_CREATE;
-            g_sel = g_sel == 1 ? 6 : 0;  // "Foto desde iPhone" cae en la fila del fondo
+            g_sel = 0;
             cs_start();
             break;
-        case 2:
+        case 1:
             g_scr = S_WALLCAT;
             g_sel = g_wpCat;
             break;
-        case 3:
-        case 4:
-            g_filter = g_sel == 4 ? 1 : 0;  // 0 = todos, 1 = solo animados
+        case 2:
             g_scr = S_THEMES;
             g_sel = 0;
             g_top = 0;
             if (!g_themesLoaded) theme_list_load();
             else apply_filter();
             break;
-        case 5:
+        case 3:
             g_style = (g_style + 1) % NSTYLES;
             apply_style(g_style);
             config_save();
             set_status(C_OK, "Estilo: %s", STYLE_NAME[g_style]);
             break;
-        case 6: check_app_update(); break;
-        case 7:
+        case 4:
             g_usbOn = !g_usbOn;
             if (g_usbOn) plat_usb_open(g_usbDiag, sizeof(g_usbDiag));
             break;
-        case 8: g_scr = S_ABOUT; break;
+        case 5: g_scr = S_ABOUT; break;
     }
 }
 
@@ -1117,7 +1110,7 @@ static void input_wallcat(uint32_t p) {
     if (p & BTN_UP) g_sel = clampi(g_sel - 1, 0, WP_NCATS - 1);
     if ((p & BTN_RIGHT) && g_sel + 12 < WP_NCATS) g_sel += 12;
     if ((p & BTN_LEFT) && g_sel >= 12) g_sel -= 12;
-    if (p & BTN_CIRCLE) { g_scr = S_MENU; g_sel = 2; return; }
+    if (p & BTN_CIRCLE) { g_scr = S_MENU; g_sel = 1; return; }
     if (p & BTN_CROSS) wall_search(g_sel, 1);
 }
 

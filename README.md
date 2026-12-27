@@ -18,7 +18,6 @@ El generador corre en GitHub Actions; no necesitas PC.
 ## App de la PS4: Theme Studio
 Carpeta `app/` (OpenOrbis, compilada con GitHub Actions, base: McStore). La v1 muestra un menu minimalista,
 lista los temas de `temas.json` (los que crea el generador) y baja el PKG a `/data/pkg`.
-El menu "Temas animados" muestra solo los temas animados (los creados con `kind = animated` en Actions).
 La PS4 no convierte imagenes: la app manda el pedido a GitHub y Actions crea el .pkg (ver "Crear temas desde la app").
 
 ### Actualizacion automatica (igual que McStore)
@@ -28,7 +27,7 @@ La PS4 no convierte imagenes: la app manda el pedido a GitHub y Actions crea el 
 - Al abrir, la app borra los `ThemeStudio-*.pkg` viejos ya instalados.
 
 ### Crear temas desde la app (v1.03)
-Menu **Crear tema** (tambien "Foto desde iPhone" y "Buscar fondos"):
+Menu **Crear tema** (tambien "Buscar fondos"):
 1. **Fondo**: en Safari abre `http://IP-de-la-PS4:8080` y sube una foto, GIF o video (hasta 25 MB), o pega la URL https de una imagen. O usa **Buscar fondos** (Wallhaven, por categoria; sin vista previa).
 2. **Opciones** (Izq/Der): Modo Normal/Animado, Velocidad, Oscurecer, Desenfoque y Color de seleccion (Azul, Dorado, Blanco, Rojo). El modo Animado necesita un GIF o video.
 3. **CREAR TEMA**: la app sube el archivo a `inputs/subidas/` y escribe `inputs/pedido.json` en el repo. Ese push lanza el workflow, que crea el .pkg (3 a 6 min). La app espera a que aparezca en `temas.json` y lo baja a `/data/pkg`.
@@ -135,3 +134,6 @@ Juego de iconos Demonio, 24 categorias de fondos y vista previa del tema al eleg
 
 ## v1.36
 La vista previa del tema sale en todas las filas al elegir fondo.
+
+## v1.37
+Menu mas corto (L3 sigue buscando actualizaciones) y lista de temas sin las pruebas.
