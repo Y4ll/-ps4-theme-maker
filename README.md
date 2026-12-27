@@ -109,3 +109,6 @@ Ocho colores mas con una capa sobre gris oscuro. Sin probar en consola.
 
 ## v1.28 - iconos propios
 Desde la pagina del iPhone se pueden poner fotos propias en los iconos del menu (cuadros y barra de arriba). Sin probar en consola.
+
+## v1.29 - hoja de iconos
+Se puede subir una sola imagen con 18 iconos (4 columnas x 5 filas) y la pagina los recorta. Sin probar en consola.
