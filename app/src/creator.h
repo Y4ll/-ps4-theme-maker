@@ -82,10 +82,10 @@ static void ic_load(std::vector<std::pair<std::string, std::vector<uint8_t> > > 
 
 // ---------- opciones (se cambian con el mando) ----------
 // juegos de iconos: 0 = los que se subieron desde el iPhone, 1 y 2 = incluidos en la app, 3 = los de la PS4
-static const char *IC_PACK[5] = {"Mis iconos", "Negros", "Blancos", "Angel dorado", "Los de la PS4"};
+static const char *IC_PACK[6] = {"Mis iconos", "Negros", "Blancos", "Angel dorado", "Demonio", "Los de la PS4"};
 static std::atomic<int> g_icGen(0);  // cambia al subir o borrar iconos
 typedef std::vector<std::pair<std::string, std::vector<uint8_t> > > IcFiles;
-static IcFiles g_icPacks[3];
+static IcFiles g_icPacks[4];
 static std::vector<uint8_t> ic_read(const char *p) {
     std::vector<uint8_t> d;
     FILE *f = fopen(p, "rb");
@@ -98,11 +98,11 @@ static std::vector<uint8_t> ic_read(const char *p) {
 }
 // se llama antes de salir del sandbox: despues /app0 puede no estar
 static void ic_preload() {
-    static const char *DIR[3] = {"negro", "blanco", "angel"};
+    static const char *DIR[4] = {"negro", "blanco", "angel", "demonio"};
     const char *base = getenv("TS_ASSETS");
     if (!base) base = "/app0/Media";
     std::vector<std::string> v = ic_keys();
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < 4; k++)
         for (size_t i = 0; i < v.size(); i++) {
             char p[400], path[80];
             snprintf(p, sizeof(p), "%s/%s_%s.png", base, DIR[k], v[i].c_str());
@@ -112,7 +112,7 @@ static void ic_preload() {
 }
 static void ic_files(int pack, IcFiles &out) {
     if (pack == 0) ic_load(out);
-    else if (pack >= 1 && pack <= 3) out = g_icPacks[pack - 1];
+    else if (pack >= 1 && pack <= 4) out = g_icPacks[pack - 1];
 }
 
 struct CrOpts { int mode, speed, darken, blur, accent, menu, icons; };
@@ -782,19 +782,22 @@ static void cs_stop() { g_csRun = 0; }
 // ---------- Buscar fondos (Wallhaven, sin clave, solo contenido seguro) ----------
 struct WpCat { const char *label, *term; };
 static const WpCat WP_CATS[] = {
-    {"Naturaleza", "nature"}, {"Espacio", "space"}, {"Ciudad de noche", "city+night"}, {"Autos", "cars"},
+    {"Naturaleza", "nature"}, {"Espacio", "space"}, {"Ciudad noche", "city+night"}, {"Autos", "cars"},
     {"Anime", "anime"}, {"Videojuegos", "gaming"}, {"Abstracto", "abstract"}, {"Minimalista", "minimalist"},
     {"Animales", "animals"}, {"Playa", "beach"}, {"Montanas", "mountains"}, {"Neon", "neon"},
+    {"Angeles", "angel"}, {"Demonios", "demon"}, {"Oscuro", "dark"}, {"Blanco", "white"},
+    {"Negro", "black"}, {"Dragones", "dragon"}, {"Samurai", "samurai"}, {"Fantasia", "fantasy+art"},
+    {"Cyberpunk", "cyberpunk"}, {"Galaxia", "galaxy"}, {"Lluvia", "rain"}, {"Atardecer", "sunset"},
 };
 #define WP_NCATS ((int)(sizeof(WP_CATS) / sizeof(WP_CATS[0])))
 #define WP_MAX 24
-struct Wp { char url[220]; char res[16]; char id[16]; };
+struct Wp { char url[220]; char res[16]; char id[16]; char thumb[120]; };
 static Wp g_wp[WP_MAX];
 static int g_wpN = 0;
 static int g_wpCat = 0, g_wpPage = 1;
 
 static void wp_search_url(char *out, size_t cap, int cat, int page) {
-    snprintf(out, cap, "https://wallhaven.cc/api/v1/search?q=%s&categories=100&purity=100&atleast=1920x1080&ratios=16x9&sorting=toplist&topRange=1y&page=%d",
+    snprintf(out, cap, "https://wallhaven.cc/api/v1/search?q=%s&categories=110&purity=100&atleast=1920x1080&ratios=16x9&sorting=toplist&topRange=1y&page=%d",
              WP_CATS[cat].term, page);
 }
 
@@ -821,6 +824,16 @@ static int wp_parse(const char *json) {
             if (*pa == '\\' && pa[1] == '/') { w.url[k++] = '/'; pa += 2; }
             else if (*pa == '\\') pa += 2;
             else w.url[k++] = *pa++;
+        }
+        // miniatura para la vista previa: "thumbs":{"large":"https:\/\/th.wallhaven.cc\/..."
+        const char *th = strstr(pa, "\"large\":\""), *next = strstr(pa, "\"resolution\":\"");
+        if (th && (!next || th < next)) {
+            th += 9;
+            k = 0;
+            while (*th && *th != '"' && k + 1 < sizeof(w.thumb)) {
+                if (*th == '\\') th++;
+                if (*th) w.thumb[k++] = *th++;
+            }
         }
         if (!strncmp(w.url, "https://", 8) && w.id[0]) n++;
         p = pa;

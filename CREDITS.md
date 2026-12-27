@@ -1,5 +1,5 @@
 # Creditos
-Simbolos del juego de iconos "Angel dorado": Phosphor Icons, licencia MIT.
+Simbolos de los juegos de iconos "Angel dorado" y "Demonio": Phosphor Icons, licencia MIT.
 
 MIT License
 

@@ -107,7 +107,25 @@ const char *plat_data_dir() {
     return d ? d : "./hosttest_data";
 }
 
-int plat_https_get(const char *, char **, long *, long, FILE *, PlatProgressCb, void *, char *err, size_t errcap) {
+int plat_https_get(const char *url, char **out, long *outLen, long, FILE *, PlatProgressCb, void *, char *err, size_t errcap) {
+    const char *dir = getenv("MCSTORE_HTTPS_DIR");  // pruebas: responde con archivos locales
+    if (dir && out) {
+        const char *base = strstr(url, "/api/") ? "search.json" : strrchr(url, '/') + 1;
+        char p[500];
+        snprintf(p, sizeof(p), "%s/%s", dir, base);
+        FILE *f = fopen(p, "rb");
+        if (f) {
+            std::string d;
+            int c;
+            while ((c = fgetc(f)) != EOF) d += (char)c;
+            fclose(f);
+            *out = (char *)malloc(d.size() + 1);
+            memcpy(*out, d.data(), d.size());
+            (*out)[d.size()] = 0;
+            if (outLen) *outLen = (long)d.size();
+            return 200;
+        }
+    }
     snprintf(err, errcap, "HTTPS no disponible en la prueba de PC (usa http://)");
     return -1;
 }

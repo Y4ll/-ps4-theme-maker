@@ -580,7 +580,42 @@ static void ic_blend(int x0, int y0, const IcThumb &t) {
             d = RGB(r > 255 ? 255 : r, g > 255 ? 255 : g, b > 255 ? 255 : b);
         }
 }
-static void draw_icons_example(int x, int y, int w, int h) {
+static bool ic_light() { return g_cr.icons == 2 || g_cr.icons == 3; }
+
+// Miniaturas de Wallhaven: se bajan en un hilo aparte, una a la vez.
+static std::atomic<int> g_thBusy(0);
+static std::string g_thUrl;                 // la que se esta bajando
+static std::vector<uint8_t> g_thData;       // lo escribe el hilo antes de poner g_thBusy a 0
+static std::vector<std::pair<std::string, IcThumb> > g_thCache;
+static void th_main(std::string url) {
+    char *buf = NULL, err[200] = "";
+    long len = 0;
+    int st = fetch(url.c_str(), &buf, &len, 3000000, NULL, NULL, NULL, err, sizeof(err));
+    g_thData.clear();
+    if (st == 200 && buf && len > 0) g_thData.assign((const uint8_t *)buf, (const uint8_t *)buf + len);
+    free(buf);
+    g_thBusy = 0;
+}
+// miniatura ya escalada, o NULL mientras se baja. w == 0: no se pudo.
+static const IcThumb *th_get(const char *url, int w, int h) {
+    if (!url[0]) return NULL;
+    if (!g_thBusy.load() && !g_thUrl.empty()) {  // termino una descarga
+        if (g_thCache.size() >= 8) g_thCache.erase(g_thCache.begin());
+        g_thCache.push_back({g_thUrl, ic_thumb(g_thData, w, h, true)});
+        g_thUrl.clear();
+    }
+    for (size_t i = 0; i < g_thCache.size(); i++)
+        if (g_thCache[i].first == url) return &g_thCache[i].second;
+    if (!g_thBusy.load() && g_thUrl.empty()) {
+        g_thUrl = url;
+        g_thBusy = 1;
+        try { std::thread(th_main, g_thUrl).detach(); } catch (...) { g_thBusy = 0; g_thData.clear(); }
+    }
+    return NULL;
+}
+static char g_chosenThumb[120] = "", g_chosenUrl[220] = "";  // fondo elegido en Buscar fondos
+
+static void draw_icons_example(int x, int y, int w, int h, const char *thumbUrl = NULL) {
     static int pack = -1, gen = -1;
     static std::string bgName = "?";
     static IcThumb bg, th[19];
@@ -619,8 +654,14 @@ static void draw_icons_example(int x, int y, int w, int h) {
         }
     }
     fill(x - 4, y - 4, w + 8, h + 8, C_ACC);
-    if (bg.w) ic_blend(x, y, bg);
-    else fill(x, y, w, h, g_cr.icons == 2 ? RGB(235, 235, 238) : RGB(14, 18, 34));
+    if (!thumbUrl && file.empty() && g_chosenThumb[0]) {
+        std::lock_guard<std::mutex> lk(g_crMx);
+        if (!strcmp(g_crUrl, g_chosenUrl)) thumbUrl = g_chosenThumb;
+    }
+    const IcThumb *web = thumbUrl ? th_get(thumbUrl, w, h) : NULL;
+    if (web && web->w) ic_blend(x, y, *web);
+    else if (bg.w && !thumbUrl) ic_blend(x, y, bg);
+    else fill(x, y, w, h, ic_light() ? RGB(235, 235, 238) : RGB(14, 18, 34));
     for (int i = 0; i < 9; i++) {  // barra de arriba
         int ix = x + 40 + i * 100, iy = y + 24;
         if (th[i].w) ic_blend(ix, iy, th[i]);
@@ -729,7 +770,7 @@ static void draw_create() {
             case 3: snprintf(lb, sizeof(lb), "Color de seleccion:  < %s >", CR_ACCENT[g_cr.accent]); break;
             case 4: snprintf(lb, sizeof(lb), "Menu:  < %s >", CR_MENU[g_cr.menu]); break;
             case 5: snprintf(lb, sizeof(lb), "Iconos:  < %s >", IC_PACK[g_cr.icons]); break;
-            case 6: snprintf(lb, sizeof(lb), "Fondo:  %s", src); break;
+            case 6: snprintf(lb, sizeof(lb), "Fondo:  %.26s", src); break;
             case 7: {
                 std::lock_guard<std::mutex> lk(g_crMx);
                 snprintf(lb, sizeof(lb), "Nombre:  %s", g_crName[0] ? g_crName : "(automatico)");
@@ -742,9 +783,9 @@ static void draw_create() {
     }
     int px = 880, py = 200, pw = 960, ph = 540;
     if (g_sel == 4) draw_menu_example(px, py, pw, ph);
-    else if (g_sel == 5) draw_icons_example(px, py, pw, ph);
+    else if (g_sel == 5 || (g_sel != 4 && g_crUrl[0] && !strcmp(g_crUrl, g_chosenUrl))) draw_icons_example(px, py, pw, ph);
     else draw_preview_box(px, py, pw, ph);
-    if (g_sel == 5) text(px + 24, py + ph - 32, "Asi quedarian (aproximado)", 2, g_cr.icons == 2 ? RGB(40, 40, 50) : C_TEXT);
+    if (g_sel == 5) text(px + 24, py + ph - 32, "Asi quedarian (aproximado)", 2, ic_light() ? RGB(40, 40, 50) : C_TEXT);
     else text(px + 24, py + ph - 48, g_sel == 4 ? "Ejemplo aproximado de Ajustes" : "Vista previa (ilustrativa)", 2, g_sel == 4 ? (g_cr.menu == 17 ? RGB(128, 128, 128) : C_TEXT) : C_DIM);
     char s[200];
     snprintf(s, sizeof(s), "Iconos subidos desde el iPhone: %d", ic_count());
@@ -761,19 +802,18 @@ static void draw_create() {
 
 static void draw_wallcat() {
     draw_header("Buscar fondos (Wallhaven)");
-    int x = 80, y = 200, w = 720, rh = 60;
+    int y = 200, w = 354, rh = 60;
     for (int i = 0; i < WP_NCATS; i++) {
         bool sel = i == g_sel;
-        int ry = y + i * rh;
+        int x = 80 + (i / 12) * 366, ry = y + (i % 12) * rh;
         fill(x, ry, w, rh - 8, sel ? C_PANEL2 : C_PANEL);
         if (sel) fill(x, ry, 10, rh - 8, C_ACC);
-        text(x + 36, ry + 14, WP_CATS[i].label, 3, sel ? C_TEXT : C_DIM, 36);
+        text(x + 28, ry + 14, WP_CATS[i].label, 3, sel ? C_TEXT : C_DIM, 18);
     }
     int px = 880, py = 200, pw = 960, ph = 540;
     draw_preview_box(px, py, pw, ph);
-    text(px + 24, py + ph - 48, "Sin vista previa: se ve el codigo y la resolucion", 2, C_DIM, 60);
     wrap_text(px, py + ph + 36, "Fondos 16:9 de al menos 1920x1080, solo contenido seguro. Elige una categoria con X, luego un fondo de la lista.", 58, 2, C_TEXT, 4);
-    draw_footer("Arriba/Abajo: mover   X: buscar   Circulo: volver");
+    draw_footer("Flechas: mover   X: buscar   Circulo: volver");
 }
 
 static void draw_wallres() {
@@ -791,12 +831,12 @@ static void draw_wallres() {
         text(x + 30, ry + 16, lb, 2, sel ? C_TEXT : C_DIM, 40);
     }
     int px = 880, py = 200, pw = 960, ph = 540;
-    draw_preview_box(px, py, pw, ph);
     if (g_sel < g_wpN) {
+        draw_icons_example(px, py, pw, ph, g_wp[g_sel].thumb);
         char s[200];
         snprintf(s, sizeof(s), "wallhaven %s  %s", g_wp[g_sel].id, g_wp[g_sel].res);
-        text(px + 24, py + ph - 48, s, 2, C_TEXT, 70);
-        wrap_text(px, py + ph + 36, g_wp[g_sel].url, 58, 2, C_DIM, 3);
+        text(px, py + ph + 36, s, 2, C_TEXT, 70);
+        text(px, py + ph + 72, g_thBusy.load() ? "Cargando la vista previa..." : "Asi quedaria el tema (aproximado).", 2, C_DIM, 60);
     }
     draw_footer("X: usar este fondo   L1/R1: pagina   Circulo: categorias");
 }
@@ -862,7 +902,11 @@ static int list_row(int y0, int step, int n) {
 static int mouse_hit() {
     if (g_scr == S_MENU) return list_row(200, 84, MENU_N);
     if (g_scr == S_CREATE) return list_row(200, 76, CR_ROWS);
-    if (g_scr == S_WALLCAT) return list_row(200, 60, WP_NCATS);
+    if (g_scr == S_WALLCAT) {
+        if (g_mx < 80 || g_mx >= 800 || g_my < 200 || g_my >= 200 + 12 * 60) return -1;
+        int i = (g_mx - 80) / 366 * 12 + (g_my - 200) / 60;
+        return i < WP_NCATS ? i : -1;
+    }
     if (g_scr == S_WALLRES) { int i = list_row(200, 72, 9); return i >= 0 && g_top + i < g_wpN ? g_top + i : -1; }
     if (g_scr == S_THEMES) { int i = list_row(210, 72, 9); return i >= 0 && g_top + i < g_themeN ? g_top + i : -1; }
     if (g_scr == S_NAME) {
@@ -1042,7 +1086,7 @@ static void input_create(uint32_t p) {
             case 2: g_cr.blur = clampi(g_cr.blur + d, 0, 3); break;
             case 3: g_cr.accent = clampi(g_cr.accent + d, 0, 3); break;
             case 4: g_cr.menu = clampi(g_cr.menu + d, 0, 17); break;
-            case 5: g_cr.icons = clampi(g_cr.icons + d, 0, 4); break;
+            case 5: g_cr.icons = clampi(g_cr.icons + d, 0, 5); break;
         }
     }
     if (p & BTN_CIRCLE) { cs_stop(); g_scr = S_MENU; g_sel = 0; return; }
@@ -1062,7 +1106,7 @@ static void input_create(uint32_t p) {
             case 2: g_cr.blur = (g_cr.blur + dd) % 4; break;
             case 3: g_cr.accent = (g_cr.accent + dd) % 4; break;
             case 4: g_cr.menu = (g_cr.menu + dd) % 18; break;
-            case 5: g_cr.icons = (g_cr.icons + dd) % 5; break;
+            case 5: g_cr.icons = (g_cr.icons + dd) % 6; break;
         } }
     }
 }
@@ -1070,6 +1114,8 @@ static void input_create(uint32_t p) {
 static void input_wallcat(uint32_t p) {
     if (p & BTN_DOWN) g_sel = clampi(g_sel + 1, 0, WP_NCATS - 1);
     if (p & BTN_UP) g_sel = clampi(g_sel - 1, 0, WP_NCATS - 1);
+    if ((p & BTN_RIGHT) && g_sel + 12 < WP_NCATS) g_sel += 12;
+    if ((p & BTN_LEFT) && g_sel >= 12) g_sel -= 12;
     if (p & BTN_CIRCLE) { g_scr = S_MENU; g_sel = 2; return; }
     if (p & BTN_CROSS) wall_search(g_sel, 1);
 }
@@ -1086,6 +1132,8 @@ static void input_wallres(uint32_t p) {
     if ((p & BTN_CROSS) && g_sel < g_wpN) {
         int pick = g_sel;
         wp_choose(pick);
+        snprintf(g_chosenThumb, sizeof(g_chosenThumb), "%s", g_wp[pick].thumb);
+        snprintf(g_chosenUrl, sizeof(g_chosenUrl), "%s", g_wp[pick].url);
         g_scr = S_CREATE;
         g_sel = 8;  // listo para CREAR TEMA
         cs_start();
